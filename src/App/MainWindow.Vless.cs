@@ -46,6 +46,8 @@ public partial class MainWindow
 
 internal static partial class Dialogs
 {
+    private static string RdpProxySignInHint => Ui.T("通过 VLESS 代理连接 Windows 远程桌面（RDP）时，每次都需手动输入密码。");
+
     internal sealed record VlessPickerUpdate(IReadOnlyList<SavedVlessNode> Nodes, SavedVlessNode? Selected);
 
     internal static bool VlessLibrary(Window owner, Workspace draft, IReadOnlySet<Guid>? ids, PortableVault? vault,
@@ -66,6 +68,8 @@ internal static partial class Dialogs
                 Text = string.Join(" · ", targets.Select(t => t.Name))
             });
             panel.Children.Add(Hint(Ui.T("将替换所选连接的代理设置，下次连接时生效。"), "SecondaryBrush"));
+            if (targets.Any(t => t.Protocol == ProtocolKind.Rdp))
+                panel.Children.Add(Hint(RdpProxySignInHint, "SecondaryBrush"));
             current = draft.VlessNodes.FirstOrDefault(n => targets.All(n.IsUsedBy));
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };

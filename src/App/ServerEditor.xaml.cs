@@ -188,8 +188,7 @@ internal static partial class Dialogs
             w.RdpPasswordInfo.Visibility = CanSaveRdpPassword() && Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpNodeInfo.Visibility = rdp && !Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpNodeInfo.Text = network.Mode.SelectedIndex < 0 ? Ui.T("远程桌面仅支持直连或 VLESS 节点，请选择连接方式。")
-                : vault == null ? Ui.T("登录凭据由 Windows 远程桌面管理。")
-                : Ui.T("代理连接由 Windows 提示登录。\n工作区密码仅用于直连。");
+                : RdpProxySignInHint;
             w.KeyRow.IsEnabled = key;
             bool showPassword = rdp ? CanSaveRdpPassword() : !key;
             bool savedRdp = HasSavedRdpPassword();

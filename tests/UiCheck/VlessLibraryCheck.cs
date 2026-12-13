@@ -102,6 +102,8 @@ internal static partial class Program
         var selected = new HashSet<Guid> { pending.Id, socks.Id };
         var apply = NextDialog<Window>(owner, Ui.T("设置 VLESS 节点"), dialog =>
         {
+            if (Visuals<TextBlock>(dialog).Any(t => t.Text == Ui.T("通过 VLESS 代理连接 Windows 远程桌面（RDP）时，每次都需手动输入密码。")))
+                throw new Exception("SSH-only selection showed an RDP password hint.");
             Visuals<ListBox>(dialog).Single().SelectedItem = saved;
             Press(DialogDefault(dialog));
         });
@@ -170,6 +172,8 @@ internal static partial class Program
                     throw new Exception("VLESS context menu ignored an RDP connection.");
                 var pick = NextDialog<Window>(manager, Ui.T("设置 VLESS 节点"), dialog =>
                 {
+                    if (!Visuals<TextBlock>(dialog).Any(t => t.IsVisible && t.Text == Ui.T("通过 VLESS 代理连接 Windows 远程桌面（RDP）时，每次都需手动输入密码。")))
+                        throw new Exception("Missing sign-in hint for RDP or mixed assignment.");
                     var names = Visuals<TextBox>(dialog).Single(t => t.Name == "VlessTargets").Text;
                     var list = Visuals<ListBox>(dialog).Single(b => b.Name == "VlessList");
                     if (targets.Any(t => !names.Contains(t.Name)) || !Equals(list.SelectedItem, current) ||

@@ -104,6 +104,8 @@ internal static partial class Program
         var viaNode = await Save(profile, w =>
         {
             ToggleProxy(w);
+            if (w.RdpNodeInfo.Text != Ui.T("通过 VLESS 代理连接 Windows 远程桌面（RDP）时，每次都需手动输入密码。"))
+                throw new Exception("RDP editor did not explain manual sign-in.");
             Capture(w, Path.Combine(destination, "rdp-inline-new.png"));
             if (!w.Password.IsVisible || !w.KeepHint.IsVisible || !w.RdpNodeInfo.IsVisible || !w.SavedPasswordDots.IsVisible)
                 throw new Exception("Turning on VLESS hid saved password status.");
@@ -111,12 +113,15 @@ internal static partial class Program
             picker.SelectedItem = node.Name;
             if (!picker.IsVisible || !Equals(picker.SelectedItem, node.Name)) throw new Exception("RDP node picker unavailable.");
             ToggleProxy(w);
+            if (w.RdpNodeInfo.IsVisible) throw new Exception("Direct RDP showed a VLESS hint.");
             ToggleProxy(w);
             if (w.InlineLinkRow.IsVisible || !Equals(picker.SelectedItem, node.Name))
                 throw new Exception("Toggling discarded the selected RDP node.");
             Capture(w, Path.Combine(destination, "rdp-inline.png"));
             Press(w.ProxyDetails);
             w.UpdateLayout();
+            if (!Visuals<TextBlock>(w.ProxyFields).Any(t => t.IsVisible && t.Text == w.RdpNodeInfo.Text))
+                throw new Exception("Missing sign-in hint on RDP proxy details.");
             var mode = w.ProxyFields.Children.OfType<ComboBox>().Single();
             if (!w.ProxyItem.IsVisible || mode.Items.Count != 2 || !picker.IsVisible || picker.SelectedIndex < 1)
                 throw new Exception("Wrong RDP routing options.");

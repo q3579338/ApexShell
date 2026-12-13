@@ -1,6 +1,6 @@
 # ApexShell
 
-**Windows x64 · 0.7.1 r39**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r39)
+**Windows x64 · 0.7.1 r40**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r40/ApexShell-0.7.1-r40-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r40/ApexShell-0.7.1-r40-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r40)
 
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
@@ -26,8 +26,8 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 支持 Windows 10 / 11 x64。两个版本都带有 .NET 运行时。
 
-- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
-- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r40/ApexShell-0.7.1-r40-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
+- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r40/ApexShell-0.7.1-r40-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 - **从旧版升级** 请先在旧版通过 **工作区 → 导出配置** 保存加密备份。新版首次启动时选 **从备份导入**。[查看迁移说明](docs/guide.md#备份与恢复)
 
 GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构建说明](docs/build.md)。
@@ -42,7 +42,7 @@ GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构
 | 想做的事 | 从这里开始 |
 | --- | --- |
 | 批量连接 | 在连接管理器里按住 Shift 连选，或按住 Ctrl 逐个选择，右键打开 |
-| [保存 Windows 远程桌面密码](docs/guide.md#远程桌面密码) | 勾选代理后仍可保存密码，留空保留原密码。工作区密码供直连时右键 **用工作区密码连接** 使用。通过 VLESS 连接时由 Windows 提示登录 |
+| [保存 Windows 远程桌面密码](docs/guide.md#远程桌面密码) | 勾选代理后仍可保存密码，留空保留原密码。工作区密码供直连时右键 **用工作区密码连接** 使用。通过 VLESS 连接时，每次都需在 Windows 登录窗口手动输入密码 |
 | [设置远程桌面分辨率](docs/guide.md#远程桌面分辨率) | 右键编辑远程桌面连接，在 **显示** 中选择分辨率或自定义宽高，可勾选全屏 |
 | [恢复整个文件夹](docs/guide.md#删除和恢复分组) | 在连接管理器勾选 **显示已删除**，右键点击已删除的文件夹，选择 **恢复**。回收站保留 30 天 |
 | SSH 和远程桌面共用 VLESS | 在连接管理器用 Ctrl 或 Shift 多选，右键设置 VLESS，选择已保存的节点或新增一个。下次连接时生效 |
