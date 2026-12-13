@@ -1,5 +1,6 @@
 "use strict";
 function setState(next) {
+  if(app.state?.revision>next.revision)return;
   const changed=next.id!==app.state?.id || next.unlocked!==app.state?.unlocked;
   if(changed){
     resetSelection();clearInterval(rdpTimer);$("rdpRoutes").hidden=true;
@@ -8,7 +9,10 @@ function setState(next) {
     $("tree").replaceChildren();$("rows").replaceChildren();$("entries").replaceChildren();
     $("space").replaceChildren();$("heading").textContent="全部连接";status("");
   }
-  app.state=next;
+  const refreshOptions=changed||JSON.stringify(app.state?.settings)!==JSON.stringify(next.settings);
+  app.state=next;syncLanguage();
+  if(changed){resetCommandDraft();$("context").hidden=true;$("context").replaceChildren();}
+  if(refreshOptions){syncOptions();if(next.unlocked&&!changed)tabDetails();}
   if(app.group&&!next.groups.some(g=>g.id===app.group))app.group=null;
   $("start").hidden=next.unlocked;$("shell").hidden=!next.unlocked;
   if(!next.unlocked){renderWelcome();return;}
@@ -17,11 +21,12 @@ function setState(next) {
   renderTree();renderHome();renderTabs();renderCommands();
   if(changed) {
     activate(null);
+    if(next.settings===null)notify("终端设置无法读取，暂用默认值。原文件已保留。");
     if(next.commandError)notify("快捷命令库无法读取，已暂停命令编辑和备份导出。");
   }
 }
 async function mutate(method,args){
-  const result=await api(method,args);
+  const result=await api(method,{expectedRevision:app.formRevision??app.state?.revision,...args});
   setState(result);
   return result;
 }
@@ -47,6 +52,21 @@ function renderWelcome(){
     if(!pwd.hidden)pwd.focus();
   }else body.append(el("h2","","打开你的工作区"),paragraph("从 Windows、Mac 或 Linux 导入 .apexbak 备份，也可以从空白工作区开始。"));
   body.append(btn("导入加密备份",restoreWorkspace,s.workspaces.length?"":"primary","import"),btn("新建工作区",createWorkspace,"","plus"));
+}
+async function changePassword(){
+  const protectedWorkspace=app.state.workspaces.find(w=>w.id===app.state.id)?.protected;
+  const current=secret(),password=secret("至少 8 个字符"),again=secret(),remove=check("取消工作区主密码");
+  const a=label("新主密码",password),b=label("再次输入",again);
+  remove.firstChild.onchange=()=>{a.hidden=b.hidden=remove.firstChild.checked;};
+  const result=await modal("工作区主密码",[protectedWorkspace?label("当前主密码",current):null,a,b,
+    protectedWorkspace?remove:null,paragraph("主密码用于打开这个工作区。取消后，能读取整个工作区的人也能使用其中的登录凭据。此前导出的备份仍使用原密码。")],
+    "保存",()=>{
+      const clear=remove.firstChild.checked;
+      if(!clear&&(password.value!==again.value||password.value.length<8))throw new Error("请填写两次一致的新主密码，至少 8 个字符。");
+      return mutate("workspace.password",{current:current.value,password:clear?"":password.value,remove:clear});
+    },{safe:true});
+  current.value=password.value=again.value="";
+  if(result)notify("工作区主密码已更新。");
 }
 function workspaceSelect(){
   return select(app.state.workspaces.map(w=>[w.id,w.name+(w.protected?"  ·  已加密保护":"")]),app.state.id);
@@ -211,6 +231,7 @@ async function serverEditor(s={},groupId=app.group,tab=0){
 function serverMenu(e,s){
   const items=[[s.protocol==="rdp"?"rdp":"terminal","打开连接",()=>connect(s)],["edit","编辑连接",()=>serverEditor(s)],
     null,["network","代理服务器",()=>serverEditor(s,app.group,1)]];
+  items.push(["folder","移动到分组…",()=>chooseGroup([s])],["file","复制主机地址",()=>api("app.copy",{text:s.host})]);
   if(s.protocol==="ssh")items.push(["external","隧道",()=>serverEditor(s,app.group,2)]);
   items.push(["network","设置 VLESS",()=>assignNodes([s])],null,["trash","删除连接",()=>removeServer(s)]);
   menu(e,items);
@@ -244,7 +265,8 @@ function renderTree(){
       item.setAttribute("aria-expanded",String(!closed));
       item.append(icon(closed?"right":"down","chevron"),icon("folder","folder"),el("span","",g.name),el("span","count",counts.get(g.id)||0));
       item.oncontextmenu=e=>menu(e,[["plus","新建连接",()=>serverEditor({},g.id)],["folderPlus","新建子分组",()=>groupEditor({},g.id)],
-        ["edit","编辑分组",()=>groupEditor(g)],["network","为此分组设置 VLESS",()=>assignNodes(groupRows(g.id))],null,["trash","删除分组",()=>removeGroup(g)]]);
+        ["terminal","打开分组内连接",()=>openSelection(groupRows(g.id))],["edit","编辑分组",()=>groupEditor(g)],["network","为此分组设置 VLESS",()=>assignNodes(groupRows(g.id))],null,["trash","删除分组",()=>removeGroup(g)]]);
+      folderDrop(item,g.id);
       append(item,level);if(!closed)walk(g.id,level+1);
     }
     for(const server of servers.get(id)||[]){
@@ -252,11 +274,11 @@ function renderTree(){
       const item=btn("",()=>connect(server),"item"+(selected?" selected":""));
       item.append(serverIcon(server),el("span","truncate",server.name));
       item.title=server.name+"\n"+server.username+"@"+endpoint(server)+"\n"+connectionSummary(server);
-      item.oncontextmenu=e=>serverMenu(e,server);append(item,level+1);
+      serverDrag(item,server);item.oncontextmenu=e=>serverMenu(e,server);append(item,level+1);
     }
   }
   const all=btn("全部连接",()=>{app.group=null;activate(null);},"item"+(!app.active&&!app.group?" selected":""),"grid");
-  all.append(el("span","count",s.servers.length));append(all,0);walk(null,0);
+  folderDrop(all,null);all.append(el("span","count",s.servers.length));append(all,0);walk(null,0);
   tree.replaceChildren(content);
 }
 function groupRows(groupId){
@@ -270,7 +292,7 @@ function groupRows(groupId){
 }
 function homeRows(){
   const path=names();
-  return groupRows(app.group).filter(s=>matches(s,path(s.groupId)));
+  return orderServers(groupRows(app.group).filter(s=>matches(s,path(s.groupId))),path);
 }
 const marked=new Set();
 let anchor=null;
@@ -297,7 +319,7 @@ function markRow(s,list,e){
 function renderHome(){
   resetSelection();
   const list=homeRows(),group=names(),body=$("rows"),empty=$("empty");
-  $("heading").textContent=group(app.group)||"全部连接";
+  $("heading").textContent=group(app.group)||uiText("全部连接");
   const count=list.filter(s=>s.protocol==="ssh").length;
   $("totals").textContent=list.length+" 条连接　·　SSH "+count+"　·　RDP "+(list.length-count);
   body.replaceChildren();empty.hidden=!!list.length;
@@ -309,10 +331,17 @@ function renderHome(){
   for(const s of list){
     const row=el("tr"),open=btn("连接",()=>connect(s),"plain"),edit=hint(btn("",()=>serverEditor(s),"icon","edit"),"编辑连接");
     const cell=(text,glyph)=>hint(el("td","",glyph,text),String(text));
-    row.append(cell(s.name,serverIcon(s)),cell(s.host),cell(s.port),cell(s.username),cell(connectionSummary(s)),cell(group(s.groupId)||"未分组"),el("td","",open,edit));
-    row.tabIndex=0;row.dataset.id=s.id;
+    row.append(cell(s.name,serverIcon(s)),cell(s.host),cell(s.port),cell(s.username),cell(connectionSummary(s)),cell(group(s.groupId)||uiText("未分组")),cell(s.notes||s.importNote||""),el("td","",open,edit));
+    row.tabIndex=0;row.dataset.id=s.id;serverDrag(row,s);
     row.ondblclick=guard(e=>{if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.target.closest("button"))return connect(s);});
-    row.onkeydown=guard(e=>{if(e.key==="Enter"&&e.target===row)return connect(s);});
+    row.onkeydown=guard(e=>{
+      if(e.target!==row)return;
+      const selected=marked.has(s.id)?selectedServers():[s];
+      if(e.key==="Enter")return selected.length>1?openSelection(selected):connect(s);
+      if(e.key==="Delete")return removeServer(selected);
+      if(e.key==="F2")return serverEditor(s);
+      if((e.ctrlKey||e.metaKey)&&e.key==="a"){e.preventDefault();for(const item of list)marked.add(item.id);updateSelection();}
+    });
     row.onclick=e=>{if(!e.target.closest("button"))markRow(s,list,e);};
     row.oncontextmenu=e=>{
       if(!marked.has(s.id))markRow(s,list,{});
@@ -320,7 +349,7 @@ function renderHome(){
       const selected=selectedServers();
       menu(e,[["external","打开选中的 "+selected.length+" 条连接",()=>openSelection(selected)],
         ["network","为选中的 "+selected.length+" 条连接设置 VLESS",()=>assignNodes(selected)],null,
-        ["trash","删除选中的 "+selected.length+" 条连接",()=>removeServer(selected)]]);
+        ["folder","移动到分组…",()=>chooseGroup(selected)],["trash","删除选中的 "+selected.length+" 条连接",()=>removeServer(selected)]]);
     };
     body.append(row);
   }

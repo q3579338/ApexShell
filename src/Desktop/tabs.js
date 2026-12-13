@@ -1,0 +1,155 @@
+"use strict";
+function forgetTab(t){
+  if(!app.tabs.delete(t.id))return;
+  const next=app.splitPair?.find(id=>app.tabs.has(id))||[...app.tabs.keys()].at(-1)||null;
+  if(app.active===t.id)closeFind();
+  clearTimeout(t.sleepTimer);t.term.dispose();t.pane.remove();
+  activate(app.active===t.id?next:app.active);
+}
+// A hidden but laid-out xterm can still repaint. Removing its layout box lets
+// xterm pause rendering via IntersectionObserver. The live parser still runs.
+function sleepTerm(t){
+  if(!t.pane.classList.contains("inactive")||t.pane.classList.contains("sleeping"))return false;
+  clearTimeout(t.sleepTimer);t.sleepTimer=null;
+  t.pane.classList.add("sleeping");return true;
+}
+function sleepBackground(){
+  let count=0;
+  for(const t of app.tabs.values())if(sleepTerm(t))count++;
+  notify(uiText("后台终端已暂停绘制")+" · "+count);
+}
+function layoutTerminals(){
+  const pair=app.splitPair;
+  if(pair?.some(id=>!app.tabs.has(id))||(app.active&&pair&&!pair.includes(app.active)))app.splitPair=null;
+  const enabled=app.active&&app.splitPair;
+  const divider=$("paneDivider");
+  divider.hidden=!enabled;
+  const side=app.verticalSplit?"top":"left",opposite=app.verticalSplit?"bottom":"right";
+  divider.className=app.verticalSplit?"vertical":"";
+  const pct=(app.splitRatio||50)+"%";
+  divider.style.cssText=side+":calc("+pct+" - 2px)";
+  for(const t of app.tabs.values()){
+    const index=enabled?enabled.indexOf(t.id):-1;
+    const inactive=index===-1&&app.active!==t.id;
+    t.pane.classList.toggle("inactive",inactive);
+    if(!inactive){
+      clearTimeout(t.sleepTimer);t.sleepTimer=null;t.pane.classList.remove("sleeping");
+    }else if(!t.sleepTimer&&!t.pane.classList.contains("sleeping")){
+      t.sleepTimer=setTimeout(()=>sleepTerm(t),5000);
+    }
+    t.pane.classList.toggle("focusedPane",index!==-1&&app.active===t.id);
+    t.pane.style.inset="0px";
+    if(index!==-1)t.pane.style[index?side:opposite]="calc("+(index?pct:"100% - "+pct)+" + 2px)";
+  }
+}
+function splitTerminals(id,vertical=false){
+  const other=app.active&&app.active!==id?app.active:[...app.tabs.keys()].find(k=>k!==id);
+  if(!other){notify("请先打开两个 SSH 标签。");return;}
+  app.splitPair=[other,id];app.verticalSplit=vertical;app.splitRatio=50;
+  activate(id);
+}
+function bindSplit(){
+  const divider=el("div");divider.id="paneDivider";divider.hidden=true;divider.role="separator";
+  $("panes").append(divider);
+  divider.onpointerdown=e=>{
+    divider.setPointerCapture(e.pointerId);
+    divider.onpointermove=p=>{
+      if(!divider.hasPointerCapture(p.pointerId))return;
+      const r=$("panes").getBoundingClientRect();
+      const fraction=app.verticalSplit?(p.clientY-r.top)/r.height:(p.clientX-r.left)/r.width;
+      app.splitRatio=Math.max(20,Math.min(80,100*fraction));layoutTerminals();fitActive();
+    };
+  };
+  divider.ondblclick=()=>{app.splitRatio=50;layoutTerminals();fitActive();};
+}
+function cycleTab(step){
+  const ids=[...app.tabs.keys()],i=ids.indexOf(app.active);
+  if(ids.length)activate(ids[i<0?(step===1?0:ids.length-1):(i+ids.length+step)%ids.length]);
+}
+async function closeSet(except){
+  const list=[...app.tabs.values()].filter(t=>t.id!==except);
+  if(!list.length)return;
+  if(list.some(t=>t.stage!=="closed")&&!await ask(except?"关闭其他标签":"关闭全部标签","将关闭本窗口的 "+list.length+" 个标签，对应会话和隧道也会断开。","关闭",true))return;
+  for(const t of list)await closeTab(t.id);
+}
+async function reconnectAll(){
+  const list=[...app.tabs.values()].filter(t=>t.stage==="closed");
+  if(!list.length){notify("没有需要重连的标签。");return;}
+  if(list.length>1&&!await ask("连接全部","重新连接本窗口已断开的 "+list.length+" 个标签？","连接"))return;
+  let index=0;
+  async function next(){
+    while(index<list.length){
+      const tab=list[index++];
+      if(app.tabs.has(tab.id))await reconnect(tab.id).catch(e=>notify(e.message));
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(list.length,4)},next));
+}
+async function detachTab(t){
+  if(t?.stage!=="connected")throw new Error("只能拆出在线会话。");
+  if(t.zmodem||t.moving||t.closing||app.transfer||app.batchOpening)throw new Error("请等待当前操作结束。");
+  t.moving=true;
+  try{await api("app.detach",{sessionId:t.id});}
+  catch(error){t.moving=false;throw error;}
+}
+async function receiveTab(message){
+  const {sessionId,server,screen,dir}=message;
+  if(message.event==="tab.adopt"){
+    const t=createTerminal(server,sessionId);
+    if(dir)fileView(t).pending=dir;
+    t.stage="connected";
+    // Replay the rendered screen, never terminal input or credentials.
+    t.term.write(screen,()=>{if(app.tabs.has(t.id))t.term.scrollToBottom();});
+    renderTabs();tabDetails();pollMonitor();
+    await api("session.resize",dimensions(t));return;
+  }
+  const t=app.tabs.get(sessionId);
+  if(!t)return;
+  if(message.event==="tab.cancel"){t.moving=false;return;}
+  if(message.event!=="tab.freeze")return;
+  try{
+    if(t.stage!=="connected"||t.zmodem||app.transfer||t.closing)throw new Error("当前标签正在传输或关闭。");
+    await new Promise(done=>t.term.write(new Uint8Array(),done));
+    const serializer=new SerializeAddon.SerializeAddon();
+    t.term.loadAddon(serializer);
+    let ansi;
+    try{ansi=serializer.serialize({scrollback:Math.min(t.term.options.scrollback,3000)});}
+    finally{serializer.dispose();}
+    if(await api("app.handoff",{sessionId,server:t.server,screen:ansi,dir:t.dir}))forgetTab(t);
+  }catch(e){
+    await api("app.handoff",{sessionId,cancel:true}).catch(()=>{});t.moving=false;throw e;
+  }
+}
+function attachTabActions(tab,id){
+  const t=app.tabs.get(id);
+  tab.draggable=true;
+  tab.ondragstart=e=>{
+    e.dataTransfer.setData("application/x-apex-tab",id);e.dataTransfer.effectAllowed="move";
+    app.dragTab=id;
+  };
+  tab.ondragover=e=>{if(app.dragTab)e.preventDefault();};
+  tab.ondrop=e=>{
+    if(!app.dragTab)return;
+    e.preventDefault();const source=app.dragTab;app.dragTab=null;
+    if(source===id||!app.tabs.has(source))return;
+    const entries=[...app.tabs],dest=entries.findIndex(([k])=>k===id);
+    entries.splice(dest,0,entries.splice(entries.findIndex(([k])=>k===source),1)[0]);
+    app.tabs=new Map(entries);activate(source);
+  };
+  tab.ondragend=guard(async e=>{
+    if(app.dragTab!==id)return;
+    app.dragTab=null;
+    const offscreen=e.clientX<0||e.clientY<0||e.clientX>innerWidth||e.clientY>innerHeight;
+    if(offscreen&&t.stage==="connected")await detachTab(t);
+  });
+  tab.oncontextmenu=e=>menu(e,[
+    ["plus","复制标签",()=>connect(t.server)],null,
+    ...(t.stage==="closed"?[["refresh","连接",()=>reconnect(id)]]:[]),
+    ["network","连接全部",reconnectAll],
+    ...(t.stage!=="closed"?[["stop","断开",()=>disconnect(id)]]:[]),null,
+    ...(t.stage==="connected"?[["external","移至新窗口",()=>detachTab(t)]]:[]),
+    ...(app.tabs.size>1?[["panel","左右分屏",()=>splitTerminals(id)],["grid","上下分屏",()=>splitTerminals(id,true)]]:[]),
+    ...(app.splitPair?[["terminal","取消分屏",()=>{app.splitPair=null;activate(id);}]]:[]),
+    null,["x","关闭",()=>closeTab(id)],["x","关闭其他",()=>closeSet(id)],["x","关闭全部",()=>closeSet(null)]
+  ]);
+}

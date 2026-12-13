@@ -41,7 +41,7 @@ class Bridge {
       if (this.offline || this.closing) throw new Error("工作区已关闭，请重新打开程序。");
       const id = ++this.id;
       const body = JSON.stringify({id,method,args});
-      if (body.length > 4*1024*1024) throw new Error("请求过大，请分次操作。");
+      if (body.length > (method==="sftp.saveText"?12:4)*1024*1024) throw new Error("请求过大，请分次操作。");
       if (this.child.stdin.writableLength > 8*1024*1024 && method === "session.input")
         throw new Error("输入队列已满，请稍后再试。");
       this.queue.set(id,{resolve,reject});

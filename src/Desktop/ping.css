@@ -1,0 +1,30 @@
+dialog.wide:has(.pingPanel){width:min(965px,96vw)}
+.pingPanel{display:grid;grid-template-columns:minmax(0,1fr);gap:11px}
+.pingPanel .bar{gap:12px}
+.pingPanel .bar b{white-space:nowrap}
+.pingPanel .bar select{flex:1}
+.pingPanel .bar span{font-weight:600}
+.pingScroll{border:1px solid var(--line);border-radius:5px;max-height:min(350px,41vh);overflow:auto}
+.pingTable{min-width:706px;font-size:13px}
+.pingTable th,.pingTable td{padding:0 4px}
+.pingTable td{height:45px}
+.pingTable th:first-child,.pingTable td:first-child{padding:0;text-align:center;width:34px}
+.pingTable th:nth-child(2){width:21%}
+.pingTable th:nth-child(3){width:16%}
+.pingTable th:last-child{width:18%}
+.pingTable input{vertical-align:middle}
+.pingTable .truncate{display:block}
+.pingTable small{color:var(--muted);font-size:12px}
+.pingHistory{height:28px;display:flex;align-items:end;justify-content:end;border-bottom:1px solid var(--line)}
+.pingHistory i{width:calc(100% / 30 - 1px);margin-left:1px;height:3px;background:#91969c}
+.pingHistory i.reply{background:var(--blue)}
+.pingHistory i.loss{background:#c53b30;height:100%}
+@media(max-width:900px){
+  #fields:has(.pingPanel){padding:10px 12px}
+  .pingPanel .bar{gap:7px}
+}
+@media(max-height:640px){
+  .pingTable td{height:38px}
+  .pingTable .truncate{line-height:1.25}
+  .pingPanel{gap:8px}
+}

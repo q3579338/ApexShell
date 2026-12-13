@@ -74,7 +74,7 @@ function menu(event,items){
   for(const item of items){
     if (!item) {node.append(el("hr"));continue;}
     const [glyph,text,fn]=item;
-    node.append(btn(text,()=>{node.hidden=true;return fn();},"plain",glyph));
+    node.append(btn(uiText(text),()=>{node.hidden=true;return fn();},"plain",glyph));
   }
   const at=event.currentTarget.getBoundingClientRect();node.hidden=false;
   node.style.left=Math.max(3,Math.min(innerWidth-node.offsetWidth-4,event.clientX||at.left))+"px";
@@ -93,6 +93,7 @@ document.addEventListener("keydown",e=>{
 });
 let queue=Promise.resolve();
 function modal(title,body,action="确定",submit=()=>true,options={}){
+  const revision=app.state?.revision;
   const ready=queue.then(()=>new Promise(resolve=>{
     if(options.valid && !options.valid()){resolve(null);return;}
     const dialog=$("modal"),form=$("form"),problem=$("problem"),actions=$("actions");
@@ -103,7 +104,7 @@ function modal(title,body,action="确定",submit=()=>true,options={}){
       dialog.close();$("fields").replaceChildren();actions.replaceChildren();
       dialog.oncancel=form.oninput=form.onchange=form.onsubmit=$("dismiss").onclick=null;resolve(value);
     }
-    const cancel=()=>{if(!busy){options.onCancel?.();finish(null);}};
+    const cancel=()=>{if(!busy&&options.canClose?.()!==false){options.onCancel?.();finish(null);}};
     dialog.classList.toggle("wide",!!options.wide);
     dialog.querySelector("h2").textContent=title;
     problem.textContent="";
@@ -120,9 +121,10 @@ function modal(title,body,action="确定",submit=()=>true,options={}){
       const controls=[...form.elements].filter(c=>!c.disabled);
       controls.forEach(c=>c.disabled=true);
       ok.textContent="请稍候…";
+      app.formRevision=revision;
       try{finish(await submit(mode));}
       catch(e){problem.textContent=e.message||"操作失败，请重试。";}
-      finally{busy=false;controls.forEach(c=>c.disabled=false);ok.textContent=action;}
+      finally{app.formRevision=null;busy=false;controls.forEach(c=>c.disabled=false);ok.textContent=action;}
     };
     if(options.alternative) actions.append(btn(options.alternative,()=>choose("alt")));
     actions.append(ok);

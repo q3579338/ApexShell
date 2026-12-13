@@ -7,11 +7,12 @@ function routeText(s){
   if(s.requiresProxy)return "待配置代理";
   const r=s.network;
   if(s.route==="vless")return "VLESS · "+(getNode(r.nodeId)?.name||endpoint(r));
-  if(s.route==="jump")return "跳板 · "+(getServer(r.jumpId)?.name||"未找到");
-  return routes[s.route]||"连接方式待确认";
+  if(s.route==="jump")return uiText("跳板")+" · "+(getServer(r.jumpId)?.name||"未找到");
+  return uiText(routes[s.route]||"连接方式待确认");
 }
 function connectionSummary(s){
-  return routeText(s)+(s.forwards?.length?" · "+s.forwards.length+" 条转发":"");
+  const suffix=s.forwards?.length;
+  return routeText(s)+(suffix?" · "+(document.documentElement.lang==="en"?suffix+" forwards":suffix+(document.documentElement.lang==="zh-TW"?" 條轉發":" 条转发")):"");
 }
 function numberField(value=0){
   return Object.assign(field(value||"","","number"),{min:1,max:65535,step:1});
@@ -149,6 +150,7 @@ async function launchDesktop(s,batch){
     "将交给本机的 .rdp 客户端打开，请在客户端中验证身份。";
   if(!await modal("打开远程桌面",[paragraph(s.name+"　"+endpoint(s)+"\n"+routeText(s)+"\n"+message,"")],"打开",()=>true,batchPrompt(batch)))return;
   const result=await api("app.rdp",{serverId:verifiedServer(s).id,name:s.name,expectedVersion:s.version});
+  rememberVisit(s);
   if(result.proxied){await refreshDesktops();notify("远程桌面代理已启动，可在右上角「RDP 代理」中停止。");}
 }
 async function desktopManager(){

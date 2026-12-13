@@ -38,9 +38,13 @@ def prepare(app):
     cp("src/Desktop/licenses/SSH.NET.txt","licenses/SSH.NET.txt")
     cp("src/App/Terminal/DejaVuSansMono.ttf","vendor/DejaVuSansMono.ttf")
     cp("src/App/Terminal/LICENSE_DEJAVU","licenses/DejaVu.txt")
-    for package in ("xterm","addon-fit"):
+    for package in ("xterm","addon-fit","addon-search","addon-serialize"):
         src = Path("node_modules/@xterm")/package
-        cp(src/"LICENSE",f"licenses/{package}.txt")
+        # addon-serialize 0.14 declares MIT but omits the shared license file from its npm tarball.
+        license_file = src/"LICENSE"
+        if package == "addon-serialize" and not (ROOT/license_file).is_file():
+            license_file = src.parent/"xterm"/"LICENSE"
+        cp(license_file,f"licenses/{package}.txt")
         cp(src/"lib"/(package+".js"),f"vendor/{package}.js")
     cp("node_modules/@xterm/xterm/css/xterm.css","vendor/xterm.css")
     packages = json.loads((BRIDGE.parent/"packages.lock.json").read_text("utf8"))["dependencies"]["net10.0"]

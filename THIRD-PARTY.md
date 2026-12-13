@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | DejaVu Sans Mono | 终端字体 | [随附字体许可](src/App/Terminal/LICENSE_DEJAVU) |
 | AvalonEdit | 远程文本编辑 | [随附 MIT 许可](src/App/LICENSE.AvalonEdit.txt) |
-| xterm.js、addon-fit | 终端显示与尺寸调整 | [xterm.js](https://github.com/xtermjs/xterm.js)，MIT。构建时从 npm 包中嵌入许可 |
+| xterm.js、addon-fit、addon-search、addon-serialize | 终端显示、尺寸调整、搜索和跨窗口移交 | [xterm.js](https://github.com/xtermjs/xterm.js)，MIT。构建时从 npm 包中嵌入许可 |
 | SSH.NET | SSH、SFTP | [SSH.NET](https://github.com/sshnet/SSH.NET)，MIT |
 | Microsoft Edge WebView2 | 在 WPF 中显示终端 | [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/)，适用微软的 SDK 和运行时许可 |
 | Xray-core | VLESS 代理 | [MPL 2.0](vendor/Xray/LICENSE.Xray.txt) · [版本、源代码和校验值](vendor/Xray/SOURCE.Xray.txt)。Windows x64、macOS 和 Linux 均使用上游程序。[Mac 与 Linux 各架构及校验值](tools/PortablePackage/xray.py) |

@@ -97,9 +97,15 @@ def app_inputs():
     version = manifest["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version), "Invalid version")
     require({"main.cjs", "bridge.cjs", "preload.cjs", "index.html", "icon.png", "app.js", "interface.js",
-             "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css"} <= files.keys()
+             "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css",
+             "commands.js", "columns.js", "tabs.js", "filetools.js", "filetools.css", "ping.js", "ping.css",
+             "workbench.css", "metrics.js", "metrics.css", "language.js", "language.css", "layout.js", "search.js",
+             "options.js", "imports.js", "imports.css", "zmodem.js", "vendor/addon-search.js",
+             "vendor/addon-serialize.js", "licenses/addon-serialize.txt", "licenses/addon-search.txt"} <= files.keys()
             and any(name.startswith("licenses/") for name in files)
             and any(name.startswith("vendor/") for name in files), "Incomplete desktop payload")
+    references = re.findall(r'(?:src|href)="([^"]+)"', files["index.html"].data.decode("utf-8"))
+    require(set(references) <= files.keys(), "Missing application script, stylesheet or icon")
     return files, version
 
 

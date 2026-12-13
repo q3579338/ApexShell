@@ -1,0 +1,23 @@
+#fields .importSample{white-space:pre-wrap}
+#fields .importNotice,.importAttention{color:#86501a;font-size:13px}
+#fields .importNotice{background:#fff7eb;border-radius:5px;padding:8px 11px}
+dialog.wide:has(.importRows){width:min(736px,95vw)}
+.importRows,.managedKeys{border:1px solid var(--line);border-radius:5px;overflow:auto;max-height:min(360px,37vh)}
+.importRows .check{padding:8px 10px;gap:9px;cursor:pointer}
+.importRows .check+.check{border-top:1px solid #eceeef}
+.importRows .check:hover,.managedKeys button:hover{background:var(--soft)}
+.importRows .check:has(:checked){background:#f0f7ff}
+.importRows .check:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+.importAddress{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;overflow-wrap:anywhere}
+.importAddress span{font-size:13px}
+.importRows>p,.managedKeys>p{text-align:center;padding:28px 10px}
+.managedKeys{padding:4px;min-height:106px}
+.managedKeys .item{text-align:left;gap:8px}
+.managedKeys .item svg{color:var(--blue)}
+.managedKeyInfo{display:grid;gap:6px}
+.managedKeyInfo:empty{display:none}
+.managedKeyInfo code{user-select:all}
+@media(max-height:660px){
+  #fields:has(.importRows){gap:8px;padding-block:10px}
+  .importRows{max-height:31vh}
+}

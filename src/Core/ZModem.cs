@@ -7,7 +7,10 @@ namespace SshWorkbench.Core;
 internal enum ZState { Transferring, Done, Cancelled, Failed, Skipped }
 internal record ZProgress(ZState State, bool Upload, string Name, long Bytes, long Size, int Completed);
 internal record ZDialogs(Func<Task<string[]>> ChooseFiles, Func<string,long,Task<string?>> SaveAs,
-    Action<ZProgress> Report);
+    Action<ZProgress> Report)
+{
+    internal Func<bool,bool>? AllowStart { get; init; }
+}
 
 // Single consumer on the SSH reader. Never interpret a remote pathname as a local destination.
 // No remote commands, no automatic choice of upload sources and no reconnect resume.
@@ -195,6 +198,7 @@ internal sealed class ZModem(ZDialogs dialogs, Func<byte[],Task> write, Func<Rea
             upload = h.Type == Ready;
             name = "";
             position = size = completed = skipped = 0;
+            if (dialogs.AllowStart?.Invoke(upload) == false) throw new OperationCanceledException();
             if (upload)
             {
                 foreach (string file in await dialogs.ChooseFiles()) uploads.Enqueue(file);

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ApexShell" />
+    <InternalsVisibleTo Include="ApexShell.Bridge" />
     <InternalsVisibleTo Include="UiCheck" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>

@@ -1,0 +1,53 @@
+#files{container-type:inline-size}
+#files .tools{gap:2px;padding:4px 7px}
+#files .tools button{min-height:28px}
+#files .tools button[aria-pressed=true]{background:var(--select);color:var(--blue)}
+#fileBack svg{transform:rotate(180deg)}
+#fileCount{white-space:nowrap;padding-inline:5px;font-variant-numeric:tabular-nums}
+#filePause{font-size:12px;min-height:23px;padding:2px 7px}
+#fileProgress{accent-color:var(--blue);width:clamp(45px,9vw,120px);height:8px;flex:none}
+.fileBody{display:flex;flex:1;min-height:0;min-width:0}
+.fileBody .tableWrap{min-width:0}
+#fileTree{width:clamp(120px,19%,240px);min-width:100px;max-width:42%;resize:horizontal;flex:none;overflow:auto;border-right:1px solid var(--line);border-top:1px solid var(--line);padding:3px;background:var(--soft)}
+.folderRow{display:flex;gap:1px;align-items:center;border-radius:4px;height:27px}
+.folderRow.active{background:var(--select)}
+.folderRow button{font-size:13px;padding:2px;min-height:24px;min-width:0}
+.folderRow button.plain{display:block;flex:1;text-align:left}
+.folderRow button.plain svg{display:inline;vertical-align:middle;color:#b88925;margin-right:6px}
+.folderRow button.icon{min-width:20px;padding:1px}
+.folderRow button.icon svg{width:13px}
+#files .browser{min-width:438px}
+#files .browser th{padding-block:0}
+#files .browser th button{font-size:13px;padding:0;min-height:24px}
+#files .browser th[aria-sort=ascending] button:after{content:"↑";color:var(--blue)}
+#files .browser th[aria-sort=descending] button:after{content:"↓";color:var(--blue)}
+#files .browser :is(td,th):first-child{padding-left:9px}
+#files .browser input{vertical-align:middle;margin:0 9px 0 0}
+#files .browser tbody tr.selected{background:var(--select)}
+#files .browser tbody tr.fileCut td:first-child{color:var(--muted);font-style:italic}
+#files .browser td svg.folder{color:#b88925}
+#fileMessage:empty{display:none}
+#context{max-height:calc(100vh - 10px);overflow-y:auto}
+.fileVisits{max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:5px}
+.fileVisits>button{display:flex;justify-content:flex-start;width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}
+.fileVisits>p,.fileJob{padding:8px 10px;overflow-wrap:anywhere}
+.fileJob+.fileJob{border-top:1px solid var(--line)}
+#modal:has(.remoteEditor){width:min(1040px,96vw)}
+.remoteEditor{display:grid;gap:8px;min-width:0}
+.remoteEditor .bar{flex-wrap:wrap}
+.remoteEditor .editorFind input{flex:1;min-width:115px}
+.remoteEditor .editorFind button{padding-inline:8px}
+#fields .remoteEditor .remoteText{height:clamp(145px,calc(89vh - 290px),680px);max-height:none;white-space:pre;tab-size:4;font:14px/1.52 "Apex Mono",monospace;resize:vertical}
+.remoteEditor .bar:last-child{font-size:13px;color:var(--muted)}
+@container (max-width:780px){
+  #fileCount,#fileHistory,#fileCreate{display:none}
+  #files .tools button.plain{font-size:13px;padding:3px 4px}
+  #files .browser th:nth-child(3){width:132px}
+  #files .browser :is(td,th){padding-inline:5px}
+}
+@container (max-width:600px){
+  #fileFollow,#fileNext{display:none}
+  #files .browser{min-width:335px}
+  #files .browser :is(td,th):last-child{display:none}
+  #files .tools button.plain{font-size:0;gap:0;padding:4px}
+}

@@ -247,6 +247,8 @@ async def exercise(stack, wire, root, xray, password, jump_password, proxy_passw
         server = await save('forwards', backend, password=password, forwards=rules, enableExecChannel=False)
     await connect('tunnels', server)
     await wire.rpc('session.monitor', fail=True, sessionId='tunnels')
+    await wire.rpc('session.speed', fail=True, sessionId='tunnels')
+    await wire.rpc('session.stopProcess', fail=True, sessionId='tunnels', confirmed=True, pid=901, name='fixture', startTime='unavailable')
     await asyncio.gather(roundtrip(local), roundtrip(reverse))
     await wire.rpc('session.close', sessionId='tunnels')
     # Bind the first port, fail on a second occupied one, and verify partial startup unwinds.

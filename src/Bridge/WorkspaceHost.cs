@@ -12,6 +12,7 @@ internal sealed partial class WorkspaceHost : IDisposable
     private readonly string root;
     private readonly FileStream lease;
     private Session? active;
+    private long revision;
     private bool disposed;
 
     private sealed class Session
@@ -67,6 +68,8 @@ internal sealed partial class WorkspaceHost : IDisposable
     public object Handle(string method, JsonElement args)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (args.TryGetProperty("expectedRevision", out var expected) && expected.GetInt64() != revision)
+            throw new InvalidOperationException("另一窗口已更新工作区。当前输入仍保留，请核对后重新打开此项。");
         switch (method)
         {
             case "workspace.state": break;
@@ -85,11 +88,35 @@ internal sealed partial class WorkspaceHost : IDisposable
             case "node.delete": DeleteNode(args); break;
             case "node.apply": ApplyNodes(args, clear: false); break;
             case "node.clear": ApplyNodes(args, clear: true); break;
+            case "history.visit":
+            case "history.list":
+            case "history.clear": return Recent(method, args);
+            case "layout.save": return SaveLayout(args);
+            case "layout.load": return ReadLayout(args);
+            case "workspace.password":
+                var path = Current.Store.DirectoryPath;
+                var next = Text(args, "password");
+                if (string.IsNullOrWhiteSpace(next) && !Flag(args, "remove"))
+                    throw new ArgumentException("请输入新主密码。如要取消主密码，请勾选对应选项。");
+                if (PortableVault.RequiresPassword(path))
+                {
+                    using var verified = OpenVault(path, Text(args, "current"));
+                }
+                Vault.ChangePassword(path, Flag(args, "remove") ? null : next);
+                break;
+            case "settings.save": SaveOptions(args); break;
+            case "server.move": MoveServers(args); break;
             case "server.save": SaveServer(args); break;
             case "server.delete": Delete(args, group: false); break;
             case "trash.restore": RestoreDeleted(args); break;
             case "group.save": SaveGroup(args); break;
             case "group.delete": Delete(args, group: true); break;
+            case "import.preview":
+            case "import.folder": return PreviewImport(method, args);
+            case "import.apply": ApplyImport(args); break;
+            case "import.cancel": return CancelImport(args);
+            case "key.rename":
+            case "key.delete": EditKey(method, args); break;
             case "key.import":
                 Keys.Save(null, Name(args), FileArgument(args), Text(args, "passphrase"));
                 break;
@@ -101,6 +128,7 @@ internal sealed partial class WorkspaceHost : IDisposable
                 break;
             default: throw new ArgumentException("未知的工作区操作。");
         }
+        if (method != "workspace.state") revision++;
         return State();
     }
 
@@ -153,23 +181,25 @@ internal sealed partial class WorkspaceHost : IDisposable
         var saved = active?.Credentials.PasswordStatus(active.Workspace.Servers);
         return new
         {
-            Unlocked = active != null, Id = selected?.Id, Name = selected?.Name, Workspaces = choices,
+            Revision = revision, Unlocked = active != null, Id = selected?.Id, Name = selected?.Name, Workspaces = choices,
             Groups = ws?.Groups.Select(g => new { g.Id, g.Name, g.ParentId }).ToArray() ?? [],
             Trash = ws == null ? [] : TrashRows(ws),
             Nodes = ws?.VlessNodes.Select(node => new
             {
                 Id = NodeId(node.Route), node.Name, node.Notes, node.Route.Host, node.Route.Port, Usage = ws.VlessUsage(node)
             }).ToArray() ?? [],
+            Settings = ws == null ? null : ReadOptions(),
             Servers = ws?.Servers.Select(s => new
             {
-                s.Id, s.Name, s.Host, s.Port, s.Username, s.GroupId, s.Notes, s.Encoding, s.RdpDisplay,
+                s.Id, s.Name, s.Host, s.Port, s.Username, s.GroupId, s.Notes, s.ImportNote, s.Encoding, s.RdpDisplay,
                 Protocol = s.Protocol == ProtocolKind.Rdp ? "rdp" : "ssh",
                 Authentication = s.Authentication == AuthenticationKind.PrivateKey ? "privateKey" : "password",
                 s.ManagedKeyId, HasPassword = saved![s.Id], s.RequiresProxy,
                 Network = NetworkInfo(s.Route), Forwards = s.Forwards ?? [], s.EnableExecChannel, Version = ConnectionVersion(s),
                 Route = (s.Route?.Kind ?? RouteKind.Direct).ToString().ToLowerInvariant()
             }).ToArray() ?? [],
-            Keys = active?.Keys.Entries.Values.Select(k => new { k.Id, k.Name, k.Type, k.Bits, k.Fingerprint }).ToArray() ?? [],
+            Keys = active?.Keys.Entries.Values.Select(k => new { k.Id, k.Name, k.Type, k.Bits, k.Fingerprint,
+                Usage = ws!.Servers.Count(s => s.ManagedKeyId == k.Id), TrashUsage = ws!.DeletedServers.Count(s => s.ManagedKeyId == k.Id) }).ToArray() ?? [],
             Commands = active?.Commands.Items ?? [],
             CommandGroups = active?.Commands.Groups ?? [],
             CommandError = active?.Commands.Error

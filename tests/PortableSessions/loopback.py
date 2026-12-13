@@ -62,8 +62,15 @@ class Wire:
 
 async def shell(process):
     if process.command:
-        if 'MemAvailable:' in process.command:
-            process.stdout.write(b'cpu 1000 450\nmem 8888 666\ndisk 800 100\nnet 256 400\n')
+        if process.command == "LC_ALL=C head -c 1048576 /dev/zero":
+            process.stdout.write(bytes(1 << 20))
+            await process.stdout.drain()
+            process.exit(0)
+        elif process.command.startswith("export LC_ALL=C; current=") and "Fri Dec 11 10:11:12 2026" in process.command and process.command.endswith(" -TERM 98765"):
+            # A synthetic process record. Never execute anything from this channel.
+            process.exit(0)
+        elif 'MemAvailable:' in process.command:
+            process.stdout.write(b'cpu 1000 450\nmem 8888 666\ndisk 800 100\nnet 256 400\n98765 3.5 1.0 42 Fri Dec 11 10:11:12 2026 fixture\n')
             process.exit(0)
         else:
             process.exit(1)
@@ -182,6 +189,13 @@ async def exercise(wire, root, password, client_key):
         await wire.rpc('session.resize', sessionId='a', cols=113, rows=37)
         await wire.output('a', b'113x37\n')
         assert (await wire.rpc('session.monitor', sessionId='a'))['memoryBytes'] == 8888
+        r = await wire.rpc('session.speed', sessionId='a')
+        assert r['seconds'] > 0 and r['bytes'] == 1048576
+        row = dict(sessionId='a', pid=98765, name='fixture', startTime='Fri Dec 11 10:11:12 2026', confirmed=True)
+        for bad in [dict(pid=1), dict(confirmed=False), dict(startTime='Fri Dec 11 10:12:12 2026'), dict(name='changed')]:
+            await wire.rpc('session.stopProcess',fail=True,**(row|bad))
+        assert (await wire.rpc('session.stopProcess',**row))['ok']
+        print('PASS fixed-size SSH speed test, synthetic process confirmation and changed sample rejection')
         print('PASS host decisions, cancellation, stored/one-time credentials, raw output, input, resize, monitor')
 
         for index, tab in enumerate('bcd', start=1):

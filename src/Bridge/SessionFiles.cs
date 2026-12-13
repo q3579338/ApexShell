@@ -13,6 +13,17 @@ internal sealed partial class SessionHost
 
     private async Task<object> FilesAsync(string method, JsonElement args, CancellationToken token)
     {
+        if (method is "sftp.pause" or "sftp.resume")
+        {
+            var id = Identifier(args.GetProperty("operationId"));
+            lock (gate)
+            {
+                if (!pauses.TryGetValue(id, out var resume)) return new { active = false };
+                if (method == "sftp.pause") resume.Reset();
+                else resume.Set();
+                return new { active = true };
+            }
+        }
         if (method == "sftp.cancel")
         {
             var id = Identifier(args.GetProperty("operationId"));
@@ -44,6 +55,11 @@ internal sealed partial class SessionHost
                     return new { files.Home, path, entries };
                 }, cancel.Token);
             }
+            if (method is "sftp.create" or "sftp.rename" or "sftp.remove" or "sftp.chmod" or "sftp.openText" or "sftp.saveText")
+                return await FileActionAsync(method, args, cancel.Token);
+            if (method is "sftp.downloadMany" or "sftp.uploadFolder" ||
+                method is "sftp.upload" or "sftp.download" && args.TryGetProperty("progress", out var progress) && progress.GetBoolean())
+                return await PlannedTransferAsync(method, args, operationId, cancel.Token);
             if (method is not ("sftp.upload" or "sftp.download" or "sftp.batchUpload"))
                 throw new ArgumentException("不支持该文件操作。");
 
@@ -119,7 +135,7 @@ internal sealed partial class SessionHost
                 tab.Files ??= await tab.Transport.OpenSftpAsync(tab.Server, tab.Secret, ct, route: tab.Route, terminal: terminal);
                 return await action(tab.Files, ct);
             }
-            catch (RemoteFileExistsException) { throw; }
+            catch (Exception error) when (error is RemoteFileExistsException or FileActionException) { throw; }
             catch (Exception error)
             {
                 // Never automatically retry a transfer whose final rename may already have succeeded.
@@ -133,6 +149,9 @@ internal sealed partial class SessionHost
                     SftpPermissionDeniedException or UnauthorizedAccessException => "没有权限访问此文件或目录。",
                     SftpPathNotFoundException or DirectoryNotFoundException or FileNotFoundException => "找不到文件或目录。",
                     SshOperationTimeoutException or TimeoutException => "SFTP 操作超时，请检查目标文件后重试。",
+                    System.Text.EncoderFallbackException => "当前编码无法保存部分字符，未写入远端文件。",
+                    System.Text.DecoderFallbackException => "无法安全解码该文件，请下载后编辑。",
+                    IOException when SafeFileError(error.Message) => error.Message,
                     _ => "SFTP 操作失败，请检查连接、路径和文件权限。"
                 });
             }

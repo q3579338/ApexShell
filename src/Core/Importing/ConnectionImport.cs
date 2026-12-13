@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.VisualBasic.FileIO;
 
 namespace SshWorkbench.Core.Importing;
@@ -9,8 +10,12 @@ public enum ConnectionSource { FinalShell, OpenSsh, PuTTY, WinScp, Xshell, Remot
 public sealed record ConnectionCandidate(string Name, string Host, int Port, string User, string Folder = "",
     ProtocolKind Protocol = ProtocolKind.Ssh, bool Key = false, bool Proxy = false, RdpDisplaySettings? RdpDisplay = null)
 {
+    public string? Notes { get; init; }
+    public string Encoding { get; init; } = "utf-8";
+    internal string? Origin { get; init; }
+    internal bool HasForwards { get; init; }
     public string Note => string.Join("、", new[] { Proxy ? "需设置网络" : "", Key ? "需选择私钥" : "",
-        User == "" && Protocol == ProtocolKind.Ssh ? "需填用户名" : "" }.Where(s => s.Length > 0));
+        User == "" && Protocol == ProtocolKind.Ssh ? "需填用户名" : "", HasForwards ? "需重设端口转发" : "" }.Where(s => s.Length > 0));
 }
 
 public sealed record ConnectionPreview(List<ConnectionCandidate> Rows, int Invalid, int Unsupported, int Duplicates, string Warning);
@@ -23,7 +28,7 @@ public static class ConnectionImport
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static string Identity(ConnectionCandidate r) => string.Join("\n", r.Protocol, r.Host.ToLowerInvariant(), r.Port, r.User);
     private static string Login(ServerProfile p) => Identity(new(p.Name,p.Host,p.Port,p.Username,Protocol:p.Protocol));
-    private static string SourceId(ConnectionSource source, ConnectionCandidate r) => $"client/{source}/" +
+    private static string SourceId(ConnectionSource source, ConnectionCandidate r) => r.Origin ?? $"client/{source}/" +
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Identity(r))));
 
     public static ConnectionPreview Read(ConnectionSource source, string path, Workspace current)
@@ -40,26 +45,37 @@ public static class ConnectionImport
             {
                 if (row.Port is < 1 or > 65535 || row.Host.Length > 255 || row.User.Length > 256 ||
                     row.Name.Length > 256 || row.Folder.Length > 1024 || Parts(row.Folder).Length > 32 ||
+                    row.Notes is { Length: > 4096 } || row.Notes?.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) == true ||
                     (row.Name + row.Host + row.User + row.Folder).Any(char.IsControl))
                     throw new ArgumentException();
                 var host = ServerProfile.NormalizeHost(row.Host);
                 row = row with { Host = host, Name = string.IsNullOrWhiteSpace(row.Name) ? host : row.Name.Trim(),
                     Folder = string.Join('/', Parts(row.Folder)), User = row.User.Trim() };
-                if (ids.Contains(SourceId(source,row)) || !logins.Add(Identity(row))) { duplicates++; return; }
+                var id = SourceId(source, row);
+                if (ids.Contains(id) || !logins.Add(Identity(row))) { duplicates++; return; }
+                ids.Add(id);
                 rows.Add(row);
                 if (rows.Count > 10000) throw new InvalidDataException(CoreMessages.T("一次最多预览 10000 条连接。"));
             }
             catch (ArgumentException) { invalid++; }
         }
         var directory = Directory.Exists(path);
+        if (source == ConnectionSource.FinalShell)
+        {
+            if (!directory) throw new InvalidDataException(CoreMessages.T("请使用 FinalShell 文件夹导入。"));
+            FinalShell(path, Add, ref invalid, ref unsupported);
+            return new(rows,invalid,unsupported,duplicates,warning);
+        }
         if (directory && source is not (ConnectionSource.Xshell or ConnectionSource.RemoteDesktop))
             throw new InvalidDataException(CoreMessages.T("请选择配置文件。"));
         var files = directory ? Directory.EnumerateFiles(path, source == ConnectionSource.Xshell ? "*.xsh" : "*.rdp",
             new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 24, AttributesToSkip = FileAttributes.ReparsePoint,
-                MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true }).Order(IgnoreCase) : Enumerable.Repeat(path,1);
+                MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true }).Take(20001).Order(IgnoreCase) : Enumerable.Repeat(path,1);
         long bytes = 0;
+        int count = 0;
         foreach (string file in files)
         {
+            if (++count > 20000) throw new InvalidDataException(CoreMessages.T("配置文件过多，请分批导入。"));
             try
             {
                 var info = new FileInfo(file);
@@ -97,6 +113,7 @@ public static class ConnectionImport
         {
             var id = SourceId(source,row);
             if (ids.Contains(id) || !logins.Add(Identity(row))) continue;
+            ids.Add(id);
             Guid? parent = null;
             foreach (string name in Parts(row.Folder))
             {
@@ -110,7 +127,7 @@ public static class ConnectionImport
                 parent = group;
             }
             next.Servers.Add(new(Guid.NewGuid(), row.Name, row.Host, row.Port, row.User, parent,
-                row.Key ? AuthenticationKind.PrivateKey : AuthenticationKind.Password, ImportId:id,
+                row.Key ? AuthenticationKind.PrivateKey : AuthenticationKind.Password, ImportId:id, Encoding:row.Encoding, Notes:row.Notes,
                 ImportNote:row.Note.Length == 0 ? null : row.Note, RequiresProxy:row.Proxy, Protocol:row.Protocol, RdpDisplay:row.RdpDisplay));
         }
         return next;
@@ -127,6 +144,117 @@ public static class ConnectionImport
     private static int Port(string value, int fallback = 22) => string.IsNullOrWhiteSpace(value) ? fallback :
         int.TryParse(value, out var number) ? number : -1;
     private static bool Set(string val) => val.Length > 0 && val != "0" && !IgnoreCase.Equals(val,"none");
+
+    // A metadata-only preview. Do not use the Windows migration path that also looks up key references.
+    private static void FinalShell(string root, Action<ConnectionCandidate> add, ref int invalid, ref int unsupported)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var conn = Path.Combine(root, "conn");
+        if (Directory.Exists(conn)) root = conn;
+        if (File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException(CoreMessages.T("请选择真实的 FinalShell 连接目录。"));
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint,
+            MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true };
+        IEnumerable<string> Configs(string directory, int depth)
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json", options))
+            {
+                var name = Path.GetFileName(file);
+                if (name.ToLowerInvariant() is "folder.json" or "folder_config.json" or "connect_config.json" ||
+                    name.EndsWith("_folder.json",StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith("_folder_config.json",StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith("_connect_config.json",StringComparison.OrdinalIgnoreCase)) yield return file;
+            }
+            if (depth >= 24) yield break;
+            foreach (var sub in Directory.EnumerateDirectories(directory, "*", options))
+            {
+                if (Path.GetFileName(sub).ToLowerInvariant() is "backup" or "deleted" or "sync" or "temp" or "jre" or
+                    "theme" or "lib-run" or "update" or "secret" or "keys") continue;
+                foreach (var file in Configs(sub,depth+1)) yield return file;
+            }
+        }
+        var folders = new Dictionary<string,(string Name,string Parent,string Path)>();
+        var physical = new Dictionary<string,string?>();
+        var entries = new List<(ConnectionCandidate Row,string Parent,string Path,long Order)>();
+        int count = 0;
+        long total = 0;
+        foreach (var file in Configs(root,0).Take(20001).Order(IgnoreCase))
+        {
+            if (++count > 20000) throw new InvalidDataException(CoreMessages.T("配置文件过多，请分批导入。"));
+            try
+            {
+                var info = new FileInfo(file);
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Length > 2_000_000) { invalid++; continue; }
+                if ((total += info.Length) > 67_108_864) throw new InvalidDataException(CoreMessages.T("文件总量超过 64 MB，请分批导入。"));
+                using var stream = info.OpenRead();
+                using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowTrailingCommas = true });
+                var obj = doc.RootElement;
+                if (obj.ValueKind != JsonValueKind.Object) { invalid++; continue; }
+                string Get(params string[] names)
+                {
+                    foreach (var field in names)
+                    {
+                        if (!obj.TryGetProperty(field, out var value)) continue;
+                        if (value.ValueKind == JsonValueKind.String) return value.GetString()!.Trim();
+                        if (value.ValueKind == JsonValueKind.Number) return value.GetRawText();
+                    }
+                    return "";
+                }
+                if (long.TryParse(Get("delete_time"),out var deleted) && deleted > 0) continue;
+                string id = Get("id"), name = Get("name"), parent = Get("parent_id");
+                if (id.Length == 0) id = "file/" + Path.GetRelativePath(root,file).Replace('\\','/');
+                if (id.Length > 1024 || parent.Length > 1024 || name.Length > 256 || id.Any(char.IsControl))
+                { invalid++; continue; }
+                var location = Path.GetDirectoryName(file)!;
+                if (!file.EndsWith("connect_config.json",StringComparison.OrdinalIgnoreCase))
+                {
+                    if (name.Length == 0 || !folders.TryAdd(id,(name,parent,location))) { invalid++; continue; }
+                    if (!physical.TryAdd(location,name)) physical[location] = null;
+                    continue;
+                }
+                var protocol = Get("conection_type","connection_type","protocol").ToLowerInvariant();
+                if (protocol is not ("" or "100" or "101" or "ssh" or "rdp")) { unsupported++; continue; }
+                bool rdp = protocol is "101" or "rdp";
+                bool NetworkReference(string key) => Get(key).ToLowerInvariant() is not ("" or "0" or "-1" or "null" or "none" or "false")
+                    || obj.TryGetProperty(key,out var flag) && flag.ValueKind == JsonValueKind.True;
+                var row = new ConnectionCandidate(name, Get("host","hostname"), Port(Get("port"),rdp ? 3389 : 22),
+                    Get("user_name","username","user"), Protocol:rdp ? ProtocolKind.Rdp : ProtocolKind.Ssh,
+                    Key:!rdp && Get("authentication_type") == "2", Proxy:NetworkReference("proxy_id") ||
+                        NetworkReference("proxy_enabled") || NetworkReference("proxy_host") || NetworkReference("jump_server_id"))
+                {
+                    Origin = "finalshell/server/" + id,
+                    Encoding = TerminalEncodings.CanonicalName(Get("terminal_encoding")),
+                    Notes = Get("remark","notes","note","description","comment","memo") is { Length: > 0 } note ? note : null,
+                    HasForwards = obj.TryGetProperty("port_forwarding_list",out var list) &&
+                        list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0
+                };
+                long.TryParse(Get("order"),out var order);
+                entries.Add((row,parent,location,order));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+            { invalid++; }
+        }
+        foreach (var entry in entries.OrderBy(x => x.Order).ThenBy(x => x.Row.Name))
+        {
+            var parts = new Stack<string>();
+            var seen = new HashSet<string>();
+            var parent = entry.Parent;
+            var location = entry.Path;
+            while (folders.TryGetValue(parent, out var folder) && seen.Add(parent) && parts.Count < 32)
+            {
+                parts.Push(folder.Name);
+                parent = folder.Parent;
+                location = folder.Path == root ? root : Path.GetDirectoryName(folder.Path)!;
+            }
+            if (folders.ContainsKey(parent)) { invalid++; continue; } // Cyclic or excessively deep parent chain.
+            while (location != root)
+            {
+                parts.Push(physical.GetValueOrDefault(location) ?? Path.GetFileName(location));
+                location = Path.GetDirectoryName(location)!;
+            }
+            add(entry.Row with { Folder = string.Join('/',parts) });
+        }
+    }
 
     private static void OpenSsh(string text, Action<ConnectionCandidate> add, out string warning)
     {
@@ -176,7 +304,12 @@ public static class ConnectionImport
         var titles = parser.ReadFields() ?? [];
         int Find(params string[] names) => Array.FindIndex(titles, t => names.Contains(t.Trim(),IgnoreCase));
         int host = Find("host","hostname","ip","主机","地址","主机地址"), name = Find("name","名称"), port = Find("port","端口"),
-            user = Find("user","username","用户名"), folder = Find("group","folder","分组"), protocol = Find("protocol","协议");
+            user = Find("user","username","用户名"), folder = Find("group","folder","分组"), protocol = Find("protocol","协议"),
+            notes = Find("note","notes","description","comment","备注","说明"), encoding = Find("encoding","编码","终端编码"),
+            key = Find("requireskey","需私钥");
+        var proxies = Enumerable.Range(0,titles.Length).Where(i => titles[i].Trim().ToLowerInvariant() is
+            "proxy" or "proxyhost" or "proxyjump" or "proxycommand" or "gateway" or "route" or "requiresproxy" or
+            "代理" or "代理服务器" or "网关" or "跳板机" or "网络路径").ToArray();
         if (host < 0) throw new InvalidDataException(CoreMessages.T("CSV 首行需要“主机”或 Host 列，可先保存示例模板。"));
         while (!parser.EndOfData)
         {
@@ -187,8 +320,13 @@ public static class ConnectionImport
                 string kind = Get(protocol).ToUpperInvariant();
                 if (kind is not ("" or "SSH" or "SSH2" or "SFTP" or "RDP")) { unsupported++; continue; }
                 bool desktop = kind == "RDP";
+                bool Enabled(int i) => Set(Get(i)) && Get(i).ToLowerInvariant() is not ("false" or "no" or "direct" or "直连" or "否");
                 add(new(Get(name),Get(host),Port(Get(port),desktop ? 3389 : 22),Get(user),Get(folder),
-                    desktop ? ProtocolKind.Rdp : ProtocolKind.Ssh));
+                    desktop ? ProtocolKind.Rdp : ProtocolKind.Ssh, Key:!desktop && Enabled(key), Proxy:proxies.Any(Enabled))
+                {
+                    Notes = Get(notes) is { Length: > 0 } note ? note : null,
+                    Encoding = TerminalEncodings.CanonicalName(Get(encoding))
+                });
             }
             catch (MalformedLineException) { invalid++; }
         }
@@ -203,7 +341,7 @@ public static class ConnectionImport
             if (parts.Length != 3) continue;
             switch (parts[0].ToLowerInvariant())
             {
-                case "full address" or "username" or "server port" or "gatewayhostname":
+                case "full address" or "username" or "server port" or "gatewayhostname" or "gatewayusagemethod":
                     entries.Add(parts[0], parts[2]);
                     break;
                 case "desktopwidth" or "desktopheight" or "screen mode id":
@@ -226,7 +364,8 @@ public static class ConnectionImport
             RdpDisplaySettings.IsValidSize(width, height))
             display = new(width, height, fullScreen);
         add(new(name,host,Port(port,3389),entries.GetValueOrDefault("username",""),folder,ProtocolKind.Rdp,
-            Proxy:Set(entries.GetValueOrDefault("gatewayhostname","")), RdpDisplay:display));
+            Proxy:Set(entries.GetValueOrDefault("gatewayhostname","")) || entries.GetValueOrDefault("gatewayusagemethod") is "1" or "2" or "3",
+            RdpDisplay:display));
     }
 
     private static void Sessions(ConnectionSource source, string text, string filename, string folder,
@@ -247,10 +386,12 @@ public static class ConnectionImport
             { skipped++; return; }
             var host = Get(xs ? "Host" : "HostName");
             var user = Get("UserName");
+            var note = new[] { "note", "notes", "description", "comment" }.Select(Get).FirstOrDefault(n => n.Length > 0);
             if (source == ConnectionSource.WinScp) { host = Uri.UnescapeDataString(host); user = Uri.UnescapeDataString(user); }
             add(new(name, host, Port(Get("PortNumber") is { Length: > 0 } configured ? configured : Get("Port")), user, group,
                 Key:Set(Get("PublicKeyFile")) || Set(Get("UserKey")) || Set(Get("PrivateKeyFile")),
-                Proxy:Set(Get("ProxyMethod")) || Set(Get("Tunnel")) || Set(Get("Proxy")) || Set(Get("ProxyName"))));
+                Proxy:Set(Get("ProxyMethod")) || Set(Get("Tunnel")) || Set(Get("Proxy")) || Set(Get("ProxyName")))
+            { Notes = source == ConnectionSource.WinScp && note != null ? Uri.UnescapeDataString(note) : note });
         }
         foreach (string line in text.Split('\n'))
         {
@@ -272,7 +413,8 @@ public static class ConnectionImport
             if (!active || split <= 0) continue;
             var key = s[..split].Trim().Trim('"').ToLowerInvariant();
             if (key is not ("host" or "hostname" or "port" or "portnumber" or "protocol" or "fsprotocol" or "username" or
-                "publickeyfile" or "privatekeyfile" or "userkey" or "proxymethod" or "proxyname" or "tunnel" or "proxy")) continue;
+                "publickeyfile" or "privatekeyfile" or "userkey" or "proxymethod" or "proxyname" or "tunnel" or "proxy" or
+                "note" or "notes" or "description" or "comment")) continue;
             var value = s[(split+1)..].Trim().Trim('"');
             if (putty && value.StartsWith("dword:",StringComparison.OrdinalIgnoreCase))
                 value = int.TryParse(value[6..],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int n) ? n.ToString() : "-1";

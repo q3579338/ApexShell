@@ -1,0 +1,59 @@
+/* Layout shared by the desktop windows. */
+.layoutTools,.recentList{display:grid;gap:5px}
+.layoutTools button{justify-content:start;padding:10px 15px}
+.recentList{max-height:56vh;overflow:auto}
+.recentList button{display:grid;grid-template-columns:20px 1fr 1.25fr;text-align:left}
+#toast{pointer-events:none;bottom:88px}
+#context{max-height:calc(100vh - 9px);overflow:auto}
+#tabbar>.icon,#tabbar>#batch,#tabbar>#rdpRoutes{flex:none}
+#tabs{flex:0 1 auto}
+#panes{overflow:hidden}
+.pane.focusedPane{box-shadow:inset 0 2px #2b94e6}
+#paneDivider{position:absolute;top:0;bottom:0;width:4px;background:#85888a;z-index:4;cursor:col-resize}
+#paneDivider.vertical{top:auto;left:0;right:0;width:auto;height:4px;cursor:row-resize}
+#paneDivider:hover{background:#268bdc}
+.termFind{position:absolute;right:16px;top:8px;z-index:8;max-width:94%;background:white;color:var(--text);padding:5px 7px;border-radius:5px;box-shadow:0 3px 10px #0004}
+.termFind input[type=text]{width:178px}
+.termFind label,.termFind .hint{white-space:nowrap}
+.termFind .check input{width:14px}
+.termPreview{border-radius:4px;padding:13px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.bindingList{display:grid;grid-template-columns:1fr 1.15fr;gap:4px 14px;align-items:center}
+.bindingList button{min-height:28px;font-size:13px;padding:4px}
+.bindingList .listening{background:#e0f2ff;outline:1px solid var(--blue)}
+.connections th:not(:last-child){cursor:pointer}
+.connections th[aria-sort=ascending]:after{content:" ↑"}
+.connections th[aria-sort=descending]:after{content:" ↓"}
+.connections th:last-child{text-align:right}
+.connections th:last-child .icon{height:26px;padding:2px}
+.connections .columnGrip{position:absolute;z-index:2;right:0;top:5px;bottom:5px;width:8px;cursor:col-resize;border-right:1px solid #cdd1d4}
+.connections .columnGrip:hover{border-right:2px solid #528dc1}
+.connections :is(th,td){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.connections.without1 tr>:nth-child(2),.connections.without2 tr>:nth-child(3),.connections.without3 tr>:nth-child(4),
+.connections.without4 tr>:nth-child(5),.connections.without5 tr>:nth-child(6),.connections.without6 tr>:nth-child(7){display:none}
+.connections:not(.without5) tr>:nth-child(6){display:table-cell}
+.item.dropFolder{background:var(--select);box-shadow:inset 0 0 0 1px #499ade}
+#commands{flex-direction:row;overflow:auto;container-type:inline-size}
+.commandList,.commandEdit{display:flex;flex-direction:column;min-width:0;min-height:132px}
+.commandList{flex:1;min-width:219px}
+.commandEdit{flex:0 0 clamp(212px,34%,665px);border-left:1px solid var(--line);min-width:198px}
+#commands .tools{height:37px;background:#fbfbfb;border-bottom:1px solid #e8e8e8;font-size:13px;padding:3px 7px}
+#commands .tools b{white-space:nowrap;font-weight:500}
+#commands .tools select{min-width:48px;flex-shrink:1}
+#commands .tools button,#commands .tools .icon{flex-shrink:0}
+#shortcuts{flex:1;min-height:40px;gap:0 8px}
+#shortcuts .bar{height:30px}
+#shortcuts .bar.selected{background:var(--select)}
+#shortcuts .bar .icon svg{width:14px;height:14px;color:#356087}
+#manualCommand{flex:1;min-height:40px;border:none;border-radius:0;resize:none;padding:8px 10px;font:13px/1.45 "Apex Mono",monospace}
+.sendBar{min-height:37px;flex:none;border-top:1px solid #efefef;justify-content:center;padding:2px 3px;font-size:13px;white-space:nowrap}
+.sendBar .check{display:inline-flex;align-items:center;gap:3px}.sendBar .check input{margin:0}.sendBar select{width:auto;padding:2px 4px;height:29px}
+.sendBar button{min-height:29px;padding:3px 11px}
+.sendPreview,.historyEntries button{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+.sendPreview{max-height:175px;overflow:auto}
+.historyEntries{max-height:45vh;overflow:auto}
+.historyEntries button{width:100%;justify-content:start;font:13px/1.5 "Apex Mono",monospace}
+@container (max-width:540px){#commands .tools{gap:0;padding-inline:3px}#commands .tools .plain{padding:4px}#newCommand svg{display:none}.sendBar{gap:4px}.sendBar button{padding-inline:7px}.commandList{min-width:207px}}
+@media(max-width:940px){#tabbar{padding:0 4px;gap:1px}.tab{padding-left:6px;gap:4px}.tab .truncate{max-width:130px}#batch{font-size:13px}#tabbar>.icon{min-width:25px}}
+.termResults{overflow:auto;min-height:86px;max-height:min(50vh,490px)}
+.termResults .item{display:grid;grid-template-columns:minmax(100px,28%) minmax(0,1fr);gap:12px;border-bottom:1px solid var(--line)}
+.termResults code{text-align:left;font-size:13px}

@@ -19,6 +19,7 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
     public async Task<object?> HandleAsync(string method, JsonElement args, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (method == "session.ping") return await PingAsync(args, token);
         if (method.StartsWith("sftp.", StringComparison.Ordinal))
             return await FilesAsync(method, args, token);
 
@@ -49,14 +50,57 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
                 // A final paint callback can arrive after the tab closed.
                 tab?.Acknowledge(args.GetProperty("seq").GetInt64());
                 break;
+            case "session.zUpload":
+            case "session.zDownload":
+            case "session.zCancel":
+                return ZModemReply(tab, method, args);
             case "session.input":
                 var terminal = Connected(tab);
-                if (!terminal.TrySend(DecodeInput(args.GetProperty("data"))))
+                var input = DecodeInput(args.GetProperty("data"));
+                if (terminal.Transferring && input == "\x03") return ZModemReply(tab, "session.zCancel", args);
+                RememberZModemCommand(tab!, input);
+                if (!terminal.TrySend(input))
+                {
+                    ForgetZModemCommand(tab!);
                     throw new InvalidOperationException("终端已关闭或输入队列已满，本次输入未发送。");
+                }
                 break;
             case "session.resize":
                 Connected(tab).Resize(Size(args, required: true));
                 break;
+            case "session.speed":
+            {
+                var session = Connected(tab);
+                if (!tab!.Server.EnableExecChannel) throw new InvalidOperationException("此连接已关闭 Exec Channel。");
+                if (Interlocked.Exchange(ref tab.SpeedTestRunning, 1) != 0)
+                    throw new InvalidOperationException("此会话正在测速。");
+                try
+                {
+                    using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, tab.Token);
+                    stop.CancelAfter(TimeSpan.FromSeconds(12));
+                    var seconds = await session.MeasureDownloadAsync(stop.Token);
+                    return new { Seconds = seconds, Bytes = 1024 * 1024 };
+                }
+                catch { throw new IOException("测速失败，请检查连接和远端的 head 命令。"); }
+                finally { Volatile.Write(ref tab.SpeedTestRunning, 0); }
+            }
+            case "session.stopProcess":
+            {
+                var session = Connected(tab);
+                if (!tab!.Server.EnableExecChannel || !args.GetProperty("confirmed").GetBoolean())
+                    throw new InvalidOperationException("未确认结束进程。");
+                var pid = args.GetProperty("pid").GetInt32();
+                var started = args.GetProperty("startTime").GetString();
+                var name = args.GetProperty("name").GetString();
+                // Only a process present in the last sample is eligible. The shared
+                // Windows implementation rechecks its start time at the remote end.
+                var process = session.LastSystemSample?.Processes.FirstOrDefault(p =>
+                    p.Id > 1 && p.Id == pid && p.StartTime == started && p.Name == name);
+                if (process == null) throw new InvalidOperationException("进程已变化，请刷新列表。");
+                try { await session.TerminateAsync(process, tab.Token); }
+                catch { throw new IOException("请求失败，请检查进程是否变化或当前用户是否有权限。"); }
+                return Ok;
+            }
             case "session.monitor":
                 var target = Connected(tab);
                 if (!tab!.Server.EnableExecChannel) throw new InvalidOperationException("此连接已关闭 Exec Channel。");
@@ -169,7 +213,7 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
     private async Task ReadAsync(Tab tab)
     {
         string? error = null;
-        try { await tab.Terminal!.ReadAsync(tab.OutputAsync, tab.Token); }
+        try { await tab.Terminal!.ReadAsync(tab.OutputAsync, tab.Token, ZModemDialogs(tab)); }
         catch { if (!tab.Token.IsCancellationRequested) error = "SSH 会话意外中断。"; }
         finally
         {

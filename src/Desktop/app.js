@@ -1,9 +1,10 @@
 "use strict";
 function workspaceMenu(e){
-  menu(e,[["plus","新建工作区",createWorkspace],["folder","切换工作区",switchWorkspace],["lock","锁定工作区",async()=>{
+  menu(e,[["external","新建窗口",()=>api("app.window")],["search","最近连接",showRecent],["search","跨窗口搜索",()=>searchTerminals()],["panel","工作现场…",layoutManager],["grid","会话总览",showDashboard],["terminal","休眠后台终端",sleepBackground],
+    ["terminal","资源监控与进程",()=>showMonitor()],["network","多地点 Ping",()=>showPing()],["settings","选项…",()=>showOptions()],null,["plus","新建工作区",createWorkspace],["folder","切换工作区",switchWorkspace],["key","工作区主密码",changePassword],["lock","锁定工作区",async()=>{
     requireIdle();await mutate("workspace.lock");
-  }],null,["import","导入加密备份",restoreWorkspace],["export","导出加密备份",exportWorkspace],
-    ["key","导入本机私钥",importKey],["trash","回收站",showTrash],null,["network","VLESS 节点管理",nodeManager],
+  }],null,["import","导入中心",importCenter],["export","导出加密备份",exportWorkspace],
+    ["key","密钥管理",keyManager],["trash","回收站",showTrash],null,["network","VLESS 节点管理",nodeManager],
     ["network","批量设置 VLESS",()=>assignNodes(selectedServers())],["rdp","远程桌面代理",desktopManager],null,["info","关于 ApexShell",showAbout]]);
 }
 function toggleSidebar(visible=$("left").hidden){
@@ -16,8 +17,8 @@ function configure(){
     if(node.title)node.setAttribute("aria-label",node.title);
   }
   bind("menu",workspaceMenu);bind("space",switchWorkspace);
-  bind("import",restoreWorkspace);bind("importBackup",restoreWorkspace);bind("export",exportWorkspace);
-  bind("key",importKey);bind("info",showAbout);bind("batch",batchUpload);
+  bind("import",importCenter);bind("importBackup",restoreWorkspace);bind("export",exportWorkspace);
+  bind("key",keyManager);bind("dashboard",showDashboard);bind("options",()=>showOptions());bind("info",showAbout);bind("batch",batchUpload);
   bind("nodes",()=>nodeManager());bind("batchRoute",()=>assignNodes(selectedServers()));
   bind("rdpRoutes",desktopManager);
   bind("addGroup",()=>groupEditor());
@@ -47,25 +48,12 @@ function configure(){
       if(rows.length===1)return connect(rows[0]);activate(null);
     }
   });
-  document.addEventListener("keydown",guard(async e=>{
-    if($("modal").open||!app.state?.unlocked)return;
-    const k=e.key.toLowerCase(),command=app.platform==="darwin"?e.metaKey:e.ctrlKey;
-    if(command&&k==="k"&&(!e.target.closest(".pane")||e.shiftKey||e.metaKey)){
-      e.preventDefault();toggleSidebar(true);$("search").focus();$("search").select();
-    }else if(command&&(e.shiftKey||e.metaKey)&&k==="w"&&app.active){
-      e.preventDefault();await closeTab(app.active);
-    }else if(command&&(e.shiftKey||e.metaKey)&&k==="t"){
-      e.preventDefault();await serverEditor();
-    }else if(e.altKey&&/^[1-9]$/.test(k)){
-      const t=[...app.tabs.keys()][Number(k)-1];
-      if(t){e.preventDefault();activate(t);}
-    }
-  }));
+  configureHotkeys();bindLayout();bindSplit();configureColumns();configureCommands();
   draggable("sideSize","--left",e=>Math.min(innerWidth*.42,Math.max(200,e.clientX)));
   draggable("split","--dock",e=>Math.max(112,innerHeight-e.clientY-$("status").parentElement.offsetHeight));
   new ResizeObserver(fitActive).observe($("panes"));
   window.addEventListener("beforeunload",e=>{
-    if(app.transfer||app.batchOpening||!$("rdpRoutes").hidden||[...app.tabs.values()].some(t=>t.stage!=="closed")){
+    if(app.state?.settings?.confirmClose||app.transfer||app.batchOpening||!$("rdpRoutes").hidden||[...app.tabs.values()].some(t=>t.stage!=="closed")){
       e.preventDefault();e.returnValue=false;
     }
   });
@@ -78,10 +66,10 @@ async function start(){
   $("version").textContent="版本 "+info.version;
   $("left").querySelector("kbd").textContent=app.platform==="darwin"?"⌘ K":"Ctrl K";
   const state=await api("workspace.state");
-  if(state.id&&state.workspaces.find(w=>w.id===state.id)?.protected===false){
+  if(!state.unlocked&&state.id&&state.workspaces.find(w=>w.id===state.id)?.protected===false){
     try{await mutate("workspace.unlock",{id:state.id});return;}catch(e){notify(e.message);}
   }
   setState(state);
 }
 configure();
-start().catch(e=>$("welcomeBody").replaceChildren(paragraph(e.message),btn("重试",start)));
+start().then(async()=>{await api("app.ready");if(app.state?.unlocked)await refreshDesktops();}).catch(e=>$("welcomeBody").replaceChildren(paragraph(e.message),btn("重试",start)));

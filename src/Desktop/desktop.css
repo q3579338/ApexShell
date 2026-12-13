@@ -112,6 +112,7 @@ footer{height:31px;flex:none;background:var(--soft);border-top:1px solid var(--l
 #panes{flex:1;min-height:140px;position:relative;background:#0e1011;color:#9babbc}
 .pane{position:absolute;inset:0;padding:10px 0 0 12px}
 .pane.inactive{visibility:hidden;pointer-events:none}
+.pane.inactive.sleeping{display:none}
 .xterm,.xterm-screen{height:100%}
 .xterm-viewport{scrollbar-color:#8e9294 #161819}
 #dock{height:min(var(--dock),54vh);flex:none;max-height:calc(100% - 145px)}

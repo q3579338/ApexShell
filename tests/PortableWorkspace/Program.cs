@@ -47,6 +47,7 @@ internal static class Program
         {
             var pem = Path.Combine(root, "fixture.pem");
             using (var rsa = RSA.Create(2048)) File.WriteAllText(pem, rsa.ExportRSAPrivateKeyPem());
+            Imports.Run(root, pem);
             Paths(root);
             LegacySelection(root);
             Network(root);
@@ -206,6 +207,13 @@ internal static class Program
         Call(host, "server.save", new { name = "Fixture", host = "[2001:db8::1]", username = "fixture", groupId = child, password = Password });
         var ssh = host.Workspace.Servers.Single();
         Check(ssh.Port == 22 && ssh.Host == "2001:db8::1" && host.Credentials.Read(ssh) == Password, "SSH credential");
+        Reject<IOException>(() => Call(host, "workspace.password", new { current = "wrong", remove = true }), "wrong old password");
+        Reject<ArgumentException>(() => Call(host, "workspace.password", new { current = Master, password = "" }), "no silent removal");
+        Call(host, "workspace.password", new { current = Master, password = "demo-rotated" });
+        var cleared = Call(host, "workspace.password", new { current = "demo-rotated", remove = true });
+        Check(!cleared.GetProperty("workspaces")[0].GetProperty("protected").GetBoolean(), "explicit removal");
+        Call(host, "workspace.password", new { password = Master });
+        Check(host.Credentials.Read(ssh) == Password, "master rotation keeps existing SSH authentication");
         var renamed = Call(host, "server.save", new { id = ssh.Id, name = "Renamed", password = "", groupId = group });
         Check(renamed.GetProperty("servers")[0].GetProperty("hasPassword").GetBoolean() && host.Credentials.Read(ssh) == Password,
             "preserve saved password");
@@ -312,7 +320,8 @@ internal static class Program
             credentials.Save(server, Password);
             credentials.Save(external, Password);
             new HostPins(data, vault).Verify(new(server.Host, server.Port, "fixture", "old-fingerprint"), _ => true);
-            Write(data, vault, "local-tools.apx", new { Appearance = new { Size = 16 }, History = new[] { "fixture-history" }, Snippets = Array.Empty<object>() });
+            Write(data, vault, "local-tools.apx", new { Appearance = new { Size = 16, Opacity = 53 }, Desktop = new { DownloadPath = "demo-folder", UnknownSetting = 73 },
+                History = new[] { "fixture-history" }, Snippets = Array.Empty<object>() });
             Write(data, vault, "command-library.apx", new
             {
                 Groups = new[] { new { Id = "fs:one", Name = "One" }, new { Id = "fs:two", Name = "Two" } },
@@ -389,6 +398,43 @@ internal static class Program
             "command identity, provenance, extension data and dimensions");
         Check(hashes.Where(p => p.Key is not ("connections.apx" or "command-library.apx")).All(p => Hash(Path.Combine(final, p.Key)) == p.Value),
             "untouched slots remain byte identical");
+        Check(state.GetProperty("settings").GetProperty("size").GetInt32() == 16 && !state.GetRawText().Contains("fixture-history"),
+            "read Windows appearance without exposing private tool data");
+        var options = Call(host, "settings.save", new { theme = 2, size = 17, rightClick = 1, cursorBlink = false,
+            shortcuts = new { copy = new { virtualKey = 88, modifiers = 6 } } }).GetProperty("settings");
+        Check(options.GetProperty("size").GetInt32() == 17 && !options.GetProperty("cursorBlink").GetBoolean() &&
+            options.GetProperty("shortcuts").GetProperty("copy").GetProperty("modifiers").GetInt32() == 6,
+            "portable settings edit");
+        var updated = Read(directory, host.Vault, "local-tools.apx");
+        Check(updated.GetProperty("History")[0].GetString() == "fixture-history" &&
+            updated.GetProperty("Appearance").GetProperty("Opacity").GetInt32() == 53 &&
+            updated.GetProperty("Desktop").GetProperty("UnknownSetting").GetInt32() == 73 &&
+            updated.GetProperty("Desktop").GetProperty("DownloadPath").GetString() == "demo-folder" &&
+            updated.GetProperty("Desktop").GetProperty("Shortcuts").GetProperty("copy").GetProperty("VirtualKey").GetInt32() == 88,
+            "Windows fields and custom shortcuts round trip");
+        var staleRevision = Call(host, "workspace.state").GetProperty("revision").GetInt64();
+        var before = host.Workspace.Servers[0];
+        Call(host, "server.move", new { ids = new[] { before.Id, external.Id }, groupId = (Guid?)null });
+        Check(host.Workspace.Servers[0] == (before with { GroupId = null }) && host.Credentials.Read(host.Workspace.Servers[0]) == Password,
+            "batch move only changes group");
+        Reject<ArgumentException>(() => Call(host, "server.move", new { ids = new[] { before.Id, Guid.NewGuid() }, groupId = group.Id }), "stale move");
+        Check(host.Workspace.Servers[0].GroupId == null, "failed batch move keeps all previous groups");
+        Reject<InvalidOperationException>(() => Call(host, "server.save", new { id = before.Id, expectedRevision = staleRevision, host = "overwritten.invalid" }), "stale connection edit rejected");
+        Reject<InvalidOperationException>(() => Call(host, "command.save", new { expectedRevision = staleRevision, name = "lost update", text = "demo" }), "stale command edit rejected");
+        Reject<InvalidOperationException>(() => Call(host, "settings.save", new { expectedRevision = staleRevision, size = 36 }), "stale preference edit rejected");
+        var layout = new { workspaceId = Id(state), windows = new[] { new {
+            tabs = new[] { new { serverId = server.Id, version = new string('a', 64), directory = "/test", follow = true, ignored = "unused" } },
+            active = 0, ratio = 50, width = 1234, height = 780, commands = true } } };
+        Call(host, "layout.save", layout);
+        var scene = Call(host, "layout.load");
+        Check(!scene.GetRawText().Contains("unused") && !scene.GetRawText().Contains("fixture-history") &&
+            scene.GetProperty("windows")[0].GetProperty("tabs")[0].GetProperty("directory").GetString() == "/test", "layout contains sanitized view only");
+        Reject<InvalidOperationException>(() => Call(host, "layout.save", new { workspaceId = primary, windows = layout.windows }), "cross-workspace scene blocked");
+        Call(host, "history.visit", new { id = before.Id });
+        Check(Call(host, "history.list").GetProperty("ids")[0].GetGuid() == before.Id, "most recent connection");
+        Check(Call(host, "history.clear").GetProperty("ids").GetArrayLength() == 0, "clear recent connections");
+        Console.WriteLine("PASS conflict handling, workspace scene and recent entries.");
+        Console.WriteLine("PASS Windows display, keyboard and unknown preference fields, batch group moves.");
         Console.WriteLine("PASS desktop to bridge to desktop, all nine slots, failure isolation, imported metadata and command IDs.");
     }
 

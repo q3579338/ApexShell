@@ -1,0 +1,53 @@
+/* Only translated workspaces need extra room for longer action labels. */
+html:is([lang=en],[lang=zh-TW]) #context button{white-space:normal;text-align:start;overflow-wrap:anywhere}
+html:is([lang=en],[lang=zh-TW]) :is(#actions,.editorTabs,#fields>.bar,.metricTabs){flex-wrap:wrap}
+html:is([lang=en],[lang=zh-TW]) :is(#actions,.layoutTools,#fields>.bar) button{white-space:normal;overflow-wrap:anywhere}
+html:is([lang=en],[lang=zh-TW]) #form>header h2{min-width:0;overflow-wrap:anywhere}
+html:is([lang=en],[lang=zh-TW]) #fields .mapping{grid-template-columns:158px 96px minmax(102px,1fr) 98px 30px}
+html:is([lang=en],[lang=zh-TW]) .homeHead{flex-wrap:wrap;gap:7px}
+html:is([lang=en],[lang=zh-TW]) .homeHead>div{max-width:100%;overflow-wrap:anywhere}
+html:is([lang=en],[lang=zh-TW]) .connections th:nth-child(1){width:138px}
+html:is([lang=en],[lang=zh-TW]) .connections th:nth-child(2){width:134px}
+html:is([lang=en],[lang=zh-TW]) .connections th:nth-child(4){width:94px}
+html:is([lang=en],[lang=zh-TW]) .connections th:nth-child(5){width:91px}
+html:is([lang=en],[lang=zh-TW]) .connections th:nth-child(6){width:82px}
+html[lang=en] .connections th:last-child{width:128px}
+html[lang=en] .connections :is(th,td):last-child{padding-inline:5px}
+html[lang=en] .connections th:not(:first-child){padding-inline:5px}
+html[lang=en] .connections th{font-size:12px}
+html[lang=en] .commandEdit{min-width:224px}
+html[lang=en] .commandList{min-width:228px}
+html[lang=en] #commands .tools{gap:2px;padding-inline:4px}
+html[lang=en] .sendBar{gap:4px}
+html[lang=en] .sendBar button{padding-inline:7px}
+html[lang=en] .dockbar button{padding-inline:7px}
+html[lang=en] #left .section{gap:3px;margin-inline:8px}
+html[lang=en] #left .foot{gap:2px;padding-inline:4px}
+html[lang=en] #left .foot button.plain{padding-inline:4px}
+html[lang=en] footer{gap:4px;padding-inline:5px}
+html[lang=en] #sessionCount{white-space:nowrap}
+html[lang=en] .metricSessions{min-width:868px}
+html[lang=en] .metricSessions th:last-child{width:118px}
+html[lang=en] .metricSessions th:nth-child(8){width:118px}
+html[lang=en] .metricProcesses th:nth-child(5){width:148px}
+html[lang=en] .metricCard .bar{flex-wrap:wrap}
+html[lang=en] .metricCard .bar span{flex-basis:60px}
+html[lang=en] .pingTable{min-width:775px}
+html[lang=en] .pingPanel .bar{flex-wrap:wrap}
+@media(max-width:1080px){
+  html[lang=en] .homeHead{padding:12px 14px}
+  html[lang=en] .homeHead button{padding-inline:8px}
+  html[lang=en] .dockbar{padding-inline:3px}
+  html[lang=en] .dockbar button{gap:4px;padding-inline:5px}
+  html[lang=en] #tabbar{gap:2px;padding-inline:4px}
+}
+@media(max-width:940px){
+  html[lang=en] .dockbar button:not(.icon)>svg,html[lang=en] #batch>svg{display:none}
+  html[lang=en] #fields .editorTabs{gap:2px}
+  html[lang=en] #fields .editorTabs button{padding-inline:10px}
+}
+@media(max-width:720px){
+  html:is([lang=en],[lang=zh-TW]) #fields .mapping{grid-template-columns:1fr 1fr}
+  html:is([lang=en],[lang=zh-TW]) #fields .pair:not(.narrow){grid-template-columns:1fr}
+  html[lang=en] .dockbar{overflow-x:auto;overflow-y:hidden}
+}

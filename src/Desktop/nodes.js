@@ -6,11 +6,21 @@ async function nodeManager(){
     let finish;
     const add=btn("新增节点",()=>finish("add"),"","plus"),edit=btn("编辑",()=>finish("edit"),"","edit");
     const del=btn("删除",()=>finish("delete"),"","trash"),apply=btn("应用到连接",()=>finish("apply"),"","network");
+    const latency=el("span","hint"),probe=btn(uiText("测试延迟"),async()=>{
+      const id=selected;
+      probe.disabled=true;latency.textContent=uiText("正在测试…");
+      try{
+        const ms=await api("app.measureNode",{id});
+        if(id===selected)latency.textContent="TCP "+ms+" ms";
+      }catch(e){if(id===selected)latency.textContent=e.message;}
+      finally{if(id===selected)probe.disabled=false;}
+    },"plain","network");
+    probe.title=uiText("仅统计到节点的 TCP 连接时间");
     const update=id=>{
       selected=id;
       const node=getNode(id);
       for(const row of list.querySelectorAll("button"))row.classList.toggle("selected",row.dataset.id===id);
-      edit.disabled=apply.disabled=!node;del.disabled=!node||!!node.usage;
+      latency.textContent="";probe.disabled=edit.disabled=apply.disabled=!node;del.disabled=!node||!!node.usage;
       del.title=node?.usage?"请先解除关联，包括回收站中的连接":"删除未使用的节点";
       info.replaceChildren();
       if(!node)return;
@@ -19,6 +29,7 @@ async function nodeManager(){
       info.append(el("b","",node.usage+" 条连接使用"),paragraph((names||"暂无使用中的连接")+
         (node.usage>related.length?"　回收站 "+(node.usage-related.length)+" 条":"")));
       if(node.notes)info.append(paragraph(node.notes));
+      info.append(el("div","bar",probe,latency));
     };
     for(const n of app.state.nodes){
       const row=btn("",()=>update(n.id),"item");

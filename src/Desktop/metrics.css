@@ -1,0 +1,77 @@
+#monitor{padding:8px 12px 10px;overflow-wrap:anywhere}
+#monitor h2{margin:0}
+#monitor .bar{gap:2px}
+#monitor button.plain{min-height:23px;padding:2px 4px;color:var(--blue)}
+#monitor .metricTop{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}
+#monitor button.metricTopRow{width:100%;justify-content:space-between;color:inherit}
+#monitor .meter{margin-top:4px;height:18px}
+#monitor .meter span{line-height:18px}
+.metricStamp,.metricLoad{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.metricStamp{margin-top:4px}
+.metricRates,.metricSparks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.metricRates{margin:6px 0 2px}
+.metricUp,.metricChart.up,.metricChart.memory{color:#ac5516}
+.metricDown,.metricChart.down,.metricChart.cpu{color:#177344}
+.metricChart.swap{color:#7655a6}
+svg.metricChart{width:100%;height:40px;stroke-width:1.75;background:repeating-linear-gradient(to bottom,transparent 0 31%,var(--line) 31% 33.33%);color:var(--blue)}
+#monitor .metricChart{height:26px}
+
+dialog.wide:has(.metrics){width:min(1010px,96vw)}
+#fields:has(.metrics){padding-block:10px 16px}
+.metrics,.metricOverview,.metricList{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;min-width:0;font-variant-numeric:tabular-nums}
+.metricTabs{flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--line);padding-bottom:9px}
+.metricTabs button.active{background:var(--select);color:var(--blue);font-weight:600}
+.metricTabs .check{white-space:nowrap}
+.metricOverview select{max-width:240px;height:30px;padding-block:3px}
+.metricGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.metricGrid:first-child{grid-template-columns:repeat(4,minmax(0,1fr))}
+.metricCard{border:1px solid var(--line);border-radius:5px;padding:9px 12px}
+.metricCard b{font-size:17px}
+.metricCard .bar{margin-bottom:6px}
+.metricMounts{max-height:min(185px,25vh);overflow:auto}
+.metricMount{display:grid;grid-template-columns:1fr 2fr 180px;align-items:center;gap:14px;padding:4px 0;font-size:13px;user-select:text}
+.metricMount .meter{margin:0}
+.metricMount .meter span{display:flex}
+.metricMount .meter b{font-weight:500}
+.metricList input{max-width:330px}
+.metricList .bar{justify-content:space-between;flex-wrap:wrap}
+.metricScroll{border:1px solid var(--line);border-radius:5px;overflow:auto;height:clamp(172px,calc(86vh - 285px),500px)}
+.metricScroll p{text-align:center;margin:32px auto}
+.metricScroll table{font-size:13px;user-select:text}
+.metricScroll th,.metricScroll td{height:33px;padding:0 6px}
+.metricScroll th button.plain{width:100%;justify-content:start;padding:1px}
+.metricScroll th[aria-sort]:not([aria-sort=none]){color:var(--blue);font-weight:600}
+.metricScroll td button.plain{padding:3px}
+.metricScroll .metricServer{display:flex;align-items:start;flex-direction:column;gap:1px;width:100%}
+.metricServer>*{max-width:100%}
+.metricServer small{font-size:12px;color:var(--muted)}
+.metricProcesses{min-width:765px}
+.metricProcesses th:nth-child(1){width:78px}
+.metricProcesses th:nth-child(3),.metricProcesses th:nth-child(4){width:85px}
+.metricProcesses th:nth-child(5){width:112px}
+.metricProcesses th:nth-child(6){width:192px}
+.metricProcesses th:last-child{width:102px}
+.metricProcesses td button{padding:0 6px;min-height:22px;color:var(--muted)}
+.metricProcesses td button:not(:disabled):hover{color:#b12920}
+.metricSessions{min-width:734px}
+.metricSessions th:first-child{width:22%}
+.metricSessions th:nth-child(6),.metricSessions th:nth-child(7){width:90px}
+.metricSessions th:nth-child(8){width:91px}
+.metricSessions th:last-child{width:82px}
+@media(max-width:920px){
+  #fields:has(.metrics){padding-inline:12px}
+  .metricGrid{gap:7px}
+  .metricCard{padding:6px 9px}
+  .metricTabs{gap:4px}
+  .metricSessions th:first-child{width:17%}
+  .metricScroll th,.metricScroll td{padding-inline:3px}
+}
+@media(max-height:640px){
+  #fields:has(.metrics){padding-block:6px}
+  .metrics,.metricOverview{gap:6px}
+  .metricTabs{padding-bottom:5px}
+  .metricCard{padding-block:4px}
+  .metricCard .bar{margin-bottom:2px}
+  .metricCard .metricChart{height:26px}
+  .metricMount{padding-block:2px}
+}

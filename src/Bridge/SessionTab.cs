@@ -22,6 +22,7 @@ internal sealed partial class SessionHost
         internal SshTransport Transport { get; }
         internal SshRoute? Route;
         internal volatile TerminalSession? Terminal;
+        internal int SpeedTestRunning;
         internal readonly SemaphoreSlim FileGate = new(1, 1);
         internal RemoteFiles? Files;
         internal readonly TaskCompletionSource Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);

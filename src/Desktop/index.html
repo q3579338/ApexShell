@@ -7,14 +7,34 @@
 <title>ApexShell</title>
 <link rel="stylesheet" href="vendor/xterm.css">
 <link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="metrics.css">
+<link rel="stylesheet" href="ping.css">
+<link rel="stylesheet" href="filetools.css">
+<link rel="stylesheet" href="imports.css">
+<link rel="stylesheet" href="language.css">
 <script defer src="vendor/xterm.js"></script>
 <script defer src="vendor/addon-fit.js"></script>
+<script defer src="vendor/addon-search.js"></script>
+<script defer src="vendor/addon-serialize.js"></script>
 <script defer src="interface.js"></script>
 <script defer src="workspace.js"></script>
 <script defer src="sessions.js"></script>
 <script defer src="files.js"></script>
 <script defer src="network.js"></script>
 <script defer src="nodes.js"></script>
+<script defer src="filetools.js"></script>
+<script defer src="commands.js"></script>
+<script defer src="imports.js"></script>
+<script defer src="metrics.js"></script>
+<script defer src="columns.js"></script>
+<script defer src="options.js"></script>
+<script defer src="tabs.js"></script>
+<script defer src="zmodem.js"></script>
+<script defer src="ping.js"></script>
+<script defer src="layout.js"></script>
+<script defer src="search.js"></script>
+<script defer src="language.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -36,7 +56,7 @@
     </div>
     <nav id="tree" aria-label="连接列表"></nav>
     <section id="monitor" hidden></section>
-    <div class="bar foot"><button class="plain" id="import" data-icon="import">导入</button><button class="plain" id="export" data-icon="export">导出</button><span class="fill"></span><button class="icon" data-icon="key" title="导入私钥" id="key"></button></div>
+    <div class="bar foot"><button class="plain" id="import" data-icon="import">导入</button><button class="plain" id="export" data-icon="export">导出</button><span class="fill"></span><button class="icon" data-icon="key" title="密钥管理" id="key"></button></div>
   </aside>
   <div id="sideSize" role="separator" aria-label="调整侧栏宽度"></div>
   <section id="right">
@@ -47,6 +67,8 @@
       <span class="fill"></span>
       <button hidden id="rdpRoutes" class="plain"></button>
       <button class="plain" id="batch" data-icon="batch">多机上传</button>
+      <button class="icon" id="dashboard" title="会话总览" data-icon="grid"></button>
+      <button class="icon" id="options" title="选项" data-icon="settings"></button>
       <button class="icon" id="info" title="关于 ApexShell" data-icon="info"></button>
     </header>
     <section id="home">
@@ -57,7 +79,7 @@
         <button id="importBackup" data-icon="import">导入备份</button>
         <button class="primary" id="newServer" data-icon="plus">新建连接</button>
       </div>
-      <div class="tableWrap"><table class="connections"><thead><tr><th>名称</th><th>主机</th><th>端口</th><th>用户名</th><th>网络</th><th>分组</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="tableWrap"><table class="connections"><thead><tr><th>名称</th><th>主机</th><th>端口</th><th>用户名</th><th>网络</th><th>分组</th><th>备注</th><th></th></tr></thead><tbody id="rows"></tbody></table>
         <section id="empty" hidden></section>
       </div>
     </section>
@@ -86,9 +108,14 @@
             <p class="hint" role="status" id="fileMessage"></p></div>
         </div>
         <div id="commands" hidden>
-          <div class="bar tools"><select id="commandGroups" aria-label="命令分组"></select><button class="icon" id="newCommandGroup" data-icon="folderPlus" title="新建命令分组"></button><button class="plain" id="newCommand" data-icon="plus">添加命令</button>
-            <span class="fill"></span><span class="hint">单击发送到当前会话</span></div>
-          <div id="shortcuts"></div>
+          <div class="commandList"><div class="bar tools"><select id="commandGroups" aria-label="命令分组"></select><button class="icon" id="newCommandGroup" data-icon="folderPlus" title="新建命令分组"></button><button class="plain" id="newCommand" data-icon="plus">添加命令</button>
+            <button class="icon" id="groupTools" data-icon="more" title="编辑命令分组"></button></div>
+          <div id="shortcuts"></div><div class="bar sendBar" id="sendSaved"></div></div>
+          <div class="commandEdit">
+            <div class="bar tools"><b>命令编辑器</b><span class="fill"></span><button class="plain" id="cmdHistory">历史</button><button class="plain" id="cmdTools">选项</button></div>
+            <textarea id="manualCommand" aria-label="手动输入命令" placeholder="Ctrl + Enter 发送" spellcheck="false"></textarea>
+            <div class="bar sendBar" id="sendManual"></div>
+          </div>
         </div>
       </section>
     </section>

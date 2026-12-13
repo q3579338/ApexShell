@@ -50,12 +50,26 @@ dotnet build src/Bridge/ApexShell.Bridge.csproj -c Release
 dotnet run --project tests/PortableWorkspace -c Release
 python -B tests/PortableSessions/loopback.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableSessions/routes.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+python -B tests/PortableSessions/filetools.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+python -B tests/PortableSessions/zmodem.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+python -B tests/PortableSessions/ping.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 ```
 
 `routes.py` 在临时目录中测试跳板机、HTTP CONNECT、SOCKS4/5、TCP 中继、本地和远程转发。若后端同级目录有已校验的 `xray`（Windows 为 `xray.exe`），还会运行真实 Xray 进程，经本机模拟节点测试 SSH、SFTP、监控和双向隧道，并用回显服务检查两个 RDP 转发端口。缺少组件时仅验证 VLESS 连接被拒绝，不进行真实转发。测试没有登录实际远程桌面。
 
+`filetools.py` 覆盖文件管理和编辑、目录递归、进度、暂停与取消。`zmodem.py` 使用合成协议帧验证上传、保存和拒绝非预期传输，无需安装 lrzsz。`ping.py` 的本机 ICMP 目标是回环地址，SSH 测点由本机测试服务模拟。
+
 最后一项需要仓库包含 `v0.8.0` 对应的原始提交。脚本单独编译旧版核心，生成 40 条 SSH 和 17 条 RDP 连接，经新客户端导入、编辑和导出，再用旧版核心校验两层分组、密码、分辨率、窗口设置、新增命令、加密节点、跳板机关联和两个方向的隧道。它不会读取现有工作区。
+
+### 检查桌面界面
+
+安装 Chromium Headless Shell 后，在仓库根目录运行以下两项。参数替换为本机可执行文件路径。检查使用临时配置和内存测试数据，不访问真实工作区。
+
+```sh
+python -B tests/PortableSessions/language.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/metrics.py /path/to/chrome-headless-shell
+```
 
 ### 验证目标平台的后端
 

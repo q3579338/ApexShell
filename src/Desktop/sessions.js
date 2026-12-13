@@ -13,9 +13,7 @@ function renderTabs(){
       const close=hint(btn("",e=>{e.stopPropagation();return closeTab(id);},"icon","x"),"关闭 "+title);
       close.setAttribute("aria-label",close.title);tab.append(close);
       tab.onauxclick=guard(e=>e.button===1&&closeTab(id));
-      tab.oncontextmenu=e=>menu(e,[["plus","复制标签",()=>connect(app.tabs.get(id).server)],
-        status==="closed"?["refresh","重新连接",()=>reconnect(id)]:["stop","断开",()=>disconnect(id)],
-        null,["x","关闭标签",()=>closeTab(id)]]);
+      attachTabActions(tab,id);
     }
     nav.append(tab);
   };
@@ -23,20 +21,22 @@ function renderTabs(){
   for(const t of app.tabs.values())add(t.id,t.server.name,t.stage);
   nav.querySelector(".active")?.scrollIntoView({block:"nearest",inline:"nearest"});
   $("sessionCount").textContent=[...app.tabs.values()].filter(t=>t.stage==="connected").length+" 个在线会话";
+  syncMonitorTabs();scheduleLayout();
 }
 function dimensions(t){
   return {sessionId:t.id,cols:t.term.cols,rows:t.term.rows,width:t.pane.clientWidth,height:t.pane.clientHeight};
 }
 function fitActive(){
-  const t=currentTab();
-  if(!t||!t.pane.clientWidth||!t.pane.clientHeight)return;
-  t.fit.fit();
+  for(const t of app.tabs.values()){
+    if(!t.pane.classList.contains("inactive")&&t.pane.clientWidth>38&&t.pane.clientHeight>36)t.fit.fit();
+  }
 }
 function activate(id){
   if(id&&!app.tabs.has(id))return;
+  if(id!==app.active)closeFind();
   app.active=id;
   $("home").hidden=!!id;$("work").hidden=!id;
-  for(const tab of app.tabs.values())tab.pane.classList.toggle("inactive",tab.id!==id);
+  layoutTerminals();
   renderTabs();renderTree();
   if(id){
     fitActive();
@@ -47,9 +47,10 @@ function activate(id){
 function tabDetails(){
   const t=currentTab(),live=t?.stage==="connected";
   $("retry").hidden=t?.stage!=="closed";$("interrupt").disabled=!live;
-  if(!app.transfer)status(t?tabStatus[t.stage]+"　"+t.server.username+"@"+endpoint(t.server)+"　"+t.summary:"工作区　"+app.state.name);
+  if(!app.transfer)status(t?uiText(tabStatus[t.stage])+"　"+t.server.username+"@"+endpoint(t.server)+"　"+t.summary:uiText("工作区")+"　"+app.state.name);
   drawMonitor();
   if(t)renderFiles();
+  renderZModem(t);
 }
 function base64(text){
   const data=new TextEncoder().encode(text);
@@ -100,70 +101,67 @@ async function openSelection(servers){
   if(errors.length)await modal("部分连接未打开",[paragraph(errors.join("\n"),"")],"关闭",()=>true,{only:true});
   else if(batch.cancelled)notify("已停止排队，已打开的会话保持连接。");
 }
-async function connect(server,replaceId,batch){
+async function connect(server,replaceId,batch,saved){
   if(!server)return;
   server=verifiedServer(server);
+  if(server.protocol==="ssh"&&server.authentication==="privateKey"&&!server.managedKeyId){
+    if(batch)throw new Error("需要先选择工作区中的私钥。");
+    if(!app.state.keys.length)await keyManager();
+    if(app.state.keys.length)await serverEditor(server);
+    const updated=getServer(server.id);
+    if(!updated?.managedKeyId||updated.authentication!=="privateKey")return;
+    server=verifiedServer(updated);
+  }
   let via=await routeLogin(server,batch);
   if(!via||batch?.cancelled)return;
   if(server.protocol==="rdp")return launchDesktop(server,batch);
-  let secretText;
+  let secretText,saveAfterLogin=false;
   if(!server.hasPassword&&server.authentication==="password"){
-    const pwd=secret();
+    const pwd=secret(),save=check("登录成功后加密保存到当前工作区");
     secretText=await modal("SSH 登录",[paragraph(server.username+"@"+server.host+":"+server.port,""),
-      label("登录密码",pwd),paragraph("本次输入只用于当前会话。需要保存时可编辑连接。")],"连接",()=>pwd.value,batchPrompt(batch));
+      label("登录密码",pwd),save],"连接",()=>{saveAfterLogin=save.firstChild.checked;return pwd.value;},batchPrompt(batch));
+    pwd.value="";
     if(secretText===null||batch?.cancelled)return;
   }
   if(replaceId)await closeTab(replaceId);
   server=verifiedServer(server);
-  const pane=el("div","pane"),id=crypto.randomUUID();
-  const term=new Terminal({cursorBlink:true,fontFamily:'"Apex Mono", monospace',fontSize:14,lineHeight:1.13,scrollback:5000,
-    macOptionIsMeta:true,theme:{background:"#0e1011",foreground:"#9aadbf",cursor:"#b3c5c5",selectionBackground:"#204365",
-      black:"#002831",red:"#ef5356",green:"#75bd54",yellow:"#bb9224",blue:"#53a7f8",cyan:"#41b9c0",magenta:"#df65eb",white:"#dedede"}});
-  const fit=new FitAddon.FitAddon();term.loadAddon(fit);
-  const t={id,server,batch,summary:connectionSummary(server),pane,term,fit,stage:"pending",dir:null,listed:null,snapshot:null};
-  app.tabs.set(id,t);$("panes").append(pane);
-  term.open(pane);
-  term.parser.registerOscHandler(52,()=>true);
-  term.attachCustomKeyEventHandler(e=>{
-    if(e.type!=="keydown")return true;
-    const k=e.key.toLowerCase();
-    if(e.ctrlKey&&!e.shiftKey&&!e.metaKey&&k==="c"){
-      e.preventDefault();send(t,"\x03");return false;
-    }
-    if((e.metaKey||e.ctrlKey&&e.shiftKey)&&["c","v"].includes(k)){
-      return false;
-    }
-    if((e.ctrlKey||e.metaKey)&&e.shiftKey&&["k","w","t"].includes(k))return false;
-    return true;
-  });
-  term.onData(text=>{
-    if(t.stage==="closed"&&text==="\r")guard(()=>reconnect(id))();
-    else if(t.stage==="connected")send(t,text);
-  });
-  term.onResize(()=>{if(t.stage==="connected") api("session.resize",dimensions(t)).catch(()=>{});});
-  activate(id);
+  const t=createTerminal(server,crypto.randomUUID(),batch),{id,term}=t;
+  if(saved)restoreView(t,saved);
   term.writeln("正在连接 "+server.host+"…");
   try{
-    const opening=api("session.open",{...dimensions(t),serverId:server.id,expectedVersion:server.version,secret:secretText,...via});
-    secretText=via=undefined;
+    const expectedRevision=app.state.revision;
+    const opening=api("session.open",{...dimensions(t),title:server.name+" · "+server.username+"@"+endpoint(server),serverId:server.id,expectedVersion:server.version,secret:secretText,...via});
+    via=undefined;
+    if(!saveAfterLogin)secretText=undefined;
     await opening;
     if(!app.tabs.has(id)||t.stage!=="pending")return;
     t.stage="connected";
+    rememberVisit(server);
+    if(saveAfterLogin&&secretText){
+      try{
+        const latest=await mutate("server.save",{id:server.id,password:secretText,expectedRevision});
+        t.server=latest.servers.find(s=>s.id===server.id)||t.server;
+      }catch{notify("登录成功，密码未保存。连接资料已变化或工作区不可写，请在连接编辑器中核对。");}
+      finally{secretText=undefined;}
+    }
     await api("session.resize",dimensions(t));
     if(t.stage!=="connected")return;
     renderTabs();
     if(currentTab()===t){tabDetails();pollMonitor();if(!$("modal").open)term.focus();}
+    return t;
   }catch(e){
     if(app.tabs.has(id)){
       ended(t,e.message);
       if(batch)throw e;
     }
-  }finally{t.batch=null;}
+  }finally{secretText=undefined;t.batch=null;}
 }
 function ended(t,error){
   if(t.stage==="closed")return;
+  clearZModem(t);
   t.stage="closed";t.listed=null;t.snapshot=null;
-  t.term.writeln("\r\n"+(error||"连接断开")+"  按 Enter 重新连接。");
+  const key=chordFor(hotkeys.find(a=>a[0]==="reconnect"));
+  t.term.writeln("\r\n"+(error||"连接断开")+"  "+(key.virtualKey?"按 "+chordLabel(key)+" 或":"")+"点击「重新连接」。");
   renderTabs();if(currentTab()===t)tabDetails();
 }
 async function disconnect(id){
@@ -176,16 +174,33 @@ async function closeTab(id){
   t.closing=true;
   try {await api("session.close",{sessionId:id});}
   finally{
-    app.tabs.delete(id);t.term.dispose();t.pane.remove();
-    activate(app.active===id?([...app.tabs.keys()].at(-1)||null):app.active);
+    forgetTab(t);
   }
 }
 async function reconnect(id){
   const s=app.tabs.get(id)?.server;
   if(!s)throw new Error("这个连接已被删除。");
+  if(app.tabs.get(id)?.stage!=="closed")return;
   await connect(s,id);
 }
 async function onBridge(message){
+  if(message.event==="search.query")return collectTerminalMatches(message);
+  if(message.event==="search.reveal")return revealTerminalMatch(message);
+  if(message.event==="files.drop"){
+    if(message.error)return notify(message.error);
+    if(!currentTab()?.dir||app.transfer||currentTab().listing||app.dock!=="files")return notify("请先打开目标目录并等待当前传输完成。");
+    return upload(currentTab(),false,message.selected);
+  }
+  if(message.event==="layout.restore"){
+    let completed=false;
+    try{completed=await restoreWindow(message.view);}
+    finally{await api("app.restored",{completed});}
+    return;
+  }
+  if(message.event.startsWith("tab."))return receiveTab(message);
+  if(message.event==="sftp.bytes")return fileProgress(message);
+  if(message.event==="workspace.changed"){setState(message.state);return;}
+  if(message.event==="rdp.changed"){await refreshDesktops();return;}
   if(message.event==="sftp.progress"){
     if(app.transfer===message.operationId)status("多机上传　已处理 "+message.completed+" / "+message.total+"　成功 "+message.uploaded+"　跳过 "+message.skipped);
     return;
@@ -195,6 +210,7 @@ async function onBridge(message){
     notify(message.error);return;
   }
   const t=app.tabs.get(message.sessionId);if(!t)return;
+  if(message.event==="session.zmodem")return zModemEvent(t,message);
   const sessionId=t.id;
   if(message.event==="session.output"){
     const bytes=Uint8Array.from(atob(message.data),c=>c.charCodeAt(0));
@@ -211,36 +227,19 @@ async function onBridge(message){
     if(t.stage==="pending")await api("session.trust",{sessionId,requestId:message.requestId,decision:result||"cancel"});
   }
 }
-function drawMonitor(){
-  const view=$("monitor"),t=currentTab();
-  view.hidden=t?.stage!=="connected"||!t.server.enableExecChannel;view.replaceChildren();
-  if(view.hidden)return;
-  const s=t.snapshot;
-  view.append(el("h2","truncate","系统信息 · "+t.server.name));
-  if(!s){view.append(paragraph(t.monitorError||"正在读取系统信息…"));return;}
-  const prev=t.previous;
-  const cpu=prev&&s.total>prev.total?100-100*(s.idle-prev.idle)/(s.total-prev.total):null;
-  function meter(name,value,color){
-    const percent=value==null?null:Math.max(0,Math.min(100,value));
-    const fill=el("i");fill.style.width=(percent||0)+"%";fill.style.backgroundColor=color;
-    view.append(el("div","meter",fill,el("span","",name,el("span","",percent==null?"—":Math.round(percent)+"%"))));
-  }
-  view.append(paragraph("负载　"+s.load));
-  meter("CPU",cpu,"#b0ddb6");
-  meter("内存",s.memoryBytes?100*(1-s.availableBytes/s.memoryBytes):null,"#f6d2ad");
-  meter("磁盘",s.diskBytes?100*s.diskUsed/s.diskBytes:null,"#bfdbef");
-  if(prev&&Date.parse(s.sampled)>Date.parse(prev.sampled)){
-    const rate=(n,k)=>formatSize(Math.max(0,n-k)*1000/(Date.parse(s.sampled)-Date.parse(prev.sampled)));
-    view.append(paragraph("↑ "+rate(s.sent,prev.sent)+"/s　↓ "+rate(s.received,prev.received)+"/s"));
-  }
-}
-async function pollMonitor(){
-  const t=currentTab();
-  if(document.hidden||t?.stage!=="connected"||!t.server.enableExecChannel||t.sampling||Date.now()<t.retryAfter)return;
-  t.sampling=true;
-  try{
-    const sample=await api("session.monitor",{sessionId:t.id});
-    t.previous=t.snapshot;t.snapshot=sample;t.monitorError=null;t.retryAfter=0;
-  }catch(e){t.monitorError=e.message;t.snapshot=null;t.retryAfter=Date.now()+15000;}
-  finally{t.sampling=false;if(currentTab()===t)drawMonitor();}
+function createTerminal(server,id,batch=null){
+  const pane=el("div","pane");
+  const term=new Terminal({...terminalOptions(),allowProposedApi:true,macOptionIsMeta:true});
+  const fit=new FitAddon.FitAddon();term.loadAddon(fit);
+  const t={id,server,batch,summary:connectionSummary(server),pane,term,fit,stage:"pending",dir:null,listed:null,snapshot:null};
+  app.tabs.set(id,t);$("panes").append(pane);
+  term.open(pane);watchFileDirectory(t);
+  term.parser.registerOscHandler(52,()=>true);
+  installTerminalActions(t);
+  term.onData(text=>{
+    if(t.stage==="connected")send(t,text);
+  });
+  term.onResize(()=>{if(t.stage==="connected") api("session.resize",dimensions(t)).catch(()=>{});});
+  activate(id);
+  return t;
 }
