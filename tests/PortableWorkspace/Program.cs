@@ -49,6 +49,7 @@ internal static class Program
             using (var rsa = RSA.Create(2048)) File.WriteAllText(pem, rsa.ExportRSAPrivateKeyPem());
             Paths(root);
             LegacySelection(root);
+            Network(root);
             var app = Path.Combine(root, "app");
             string primary;
             using (var host = new WorkspaceHost(app))
@@ -73,6 +74,83 @@ internal static class Program
             Console.WriteLine($"PASS {checks} synthetic checks; no network or desktop used.");
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void Network(string root)
+    {
+        using var host = new WorkspaceHost(Path.Combine(root, "network"));
+        var original = Call(host, "workspace.create", new { name = "Network" });
+        var parent = Id(Call(host, "group.save", new { name = "Parent" }).GetProperty("groups")[0]);
+        var group = Id(Call(host, "group.save", new { name = "Child", parentId = parent }).GetProperty("groups")[1]);
+        Guid Add(string name, string? groupId = null, string protocol = "ssh")
+        {
+            Call(host, "server.save", new { name, protocol, groupId, host = "demo.invalid", username = "demo", password = Password });
+            return host.Workspace.Servers.Last().Id;
+        }
+        var jump = Add("Jump", group);
+        var via = Add("Via");
+        var desktop = Add("Desktop", group, "rdp");
+        var target = Add("Target", group);
+        var link = "vless://sensitive-route@127.0.0.1:32001?type=grpc&mode=multi&serviceName=demo&security=tls&sni=example.invalid";
+        var parsed = Call(host, "node.parse", new { link });
+        Check(parsed.GetProperty("options").GetProperty("serviceName").GetString() == "demo", "parse node without returning identity");
+        Reject<ArgumentException>(() => Call(host, "node.parse", new { link = link + "&security=none" }), "duplicate node option");
+        var state = Call(host, "node.save", new { name = "Shared", link });
+        var node = Id(state.GetProperty("nodes")[0]);
+        Reject<ArgumentException>(() => Call(host, "node.save", new { name = "Shared", link }), "duplicate node name");
+        Call(host, "server.save", new { id = via, network = new { kind = "jump", jumpId = jump } });
+        Reject<ArgumentException>(() => Call(host, "server.save", new { id = via, network = new { kind = "jump", jumpId = via } }), "self jump");
+        Reject<ArgumentException>(() => Call(host, "server.save", new { id = desktop, network = new { kind = "jump", jumpId = jump } }), "RDP jump");
+        Reject<ArgumentException>(() => Call(host, "group.delete", new { id = parent, includeChildren = true }), "external jump dependency");
+        Reject<ArgumentException>(() => Call(host, "server.delete", new { serverIds = new[] { target, jump } }), "batch delete jump conflict");
+        Reject<ArgumentException>(() => Call(host, "node.apply", new { id = node, serverIds = new[] { target, jump } }), "batch edit jump conflict");
+        Check(host.Workspace.Servers.Count == 4 && host.Workspace.Servers.Last().Route == null, "batch failure does not change other rows");
+        Call(host, "server.delete", new { serverIds = new[] { jump, via } });
+        Reject<ArgumentException>(() => Call(host, "trash.restore", new { ids = new[] { via } }), "restore without deleted jump");
+        Call(host, "trash.restore", new { ids = new[] { jump, via } });
+        Check(host.Workspace.Servers.Single(s => s.Id == via).Route?.JumpId == jump, "restore linked jump selection");
+        var rule = new PortMapping(false, 15432, "localhost", 5432);
+        Reject<ArgumentException>(() => Call(host, "server.save", new { id = target, forwards = new[] { rule, rule } }), "duplicate rule");
+        Reject<ArgumentException>(() => Call(host, "server.save", new { id = target, forwards = new[] { rule with { Port = 0 } } }), "invalid listen port");
+        Reject<ArgumentException>(() => Call(host, "server.save", new { id = desktop, forwards = new[] { rule } }), "RDP forward");
+        state = Call(host, "server.save", new { id = target, forwards = new[] { rule, rule with { Remote = true } }, enableExecChannel = false, encoding = "gb18030" });
+        var version = state.GetProperty("servers").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == target).GetProperty("version").GetString();
+        var snapshot = JsonSerializer.SerializeToElement(new { serverId = target, expectedVersion = version });
+        host.CheckConnectionVersion(snapshot);
+        state = Call(host, "node.apply", new { id = node, serverIds = new[] { target, desktop } });
+        Reject<InvalidOperationException>(() => host.CheckConnectionVersion(snapshot), "stale route");
+        Check(state.GetProperty("nodes")[0].GetProperty("usage").GetInt32() == 2 &&
+            host.Workspace.Servers.Single(s => s.Id == target) is { EnableExecChannel: false, Forwards.Length: 2, Encoding: "gb18030" }, "batch preserves settings");
+        Reject<ArgumentException>(() => Call(host, "node.clear", new { serverIds = new[] { desktop, via } }), "cannot silently clear another route");
+        Reject<ArgumentException>(() => Call(host, "node.save", new { id = node, details = new { host = "other.invalid", port = 443 } }), "no implicit identity reuse");
+        Call(host, "server.delete", new { id = desktop });
+        Call(host, "server.save", new { id = via, network = new { kind = "direct" } });
+        state = Call(host, "group.delete", new { id = parent, includeChildren = true });
+        Check(state.GetProperty("trash").GetArrayLength() == 2 && host.Workspace.Servers.Count == 1, "subtree and separate older deletion");
+        Reject<ArgumentException>(() => Call(host, "node.delete", new { id = node }), "deleted connections still own node");
+        state = Call(host, "node.save", new { id = node, details = new { host = "127.0.0.1", port = 32001,
+            options = new { type = "ws", security = "tls", path = "/fixture" } } });
+        var newNode = Id(state.GetProperty("nodes")[0]);
+        Check(newNode != node && host.Workspace.VlessUsage(host.Workspace.VlessNodes.Single()) == 2, "node edit updates deleted associations");
+        Call(host, "group.save", new { name = "Parent" });
+        Reject<ArgumentException>(() => Call(host, "trash.restore", new { ids = new[] { parent } }), "conflict blocks entire restore");
+        Check(host.Workspace.DeletedServers.Count == 3, "no partial restore");
+        Call(host, "group.save", new { id = host.Workspace.Groups.Single().Id, name = "Other" });
+        Call(host, "trash.restore", new { ids = new[] { parent } });
+        Check(host.Workspace.DeletedServers.Single().Id == desktop && host.Workspace.Servers.Single(s => s.Id == target).GroupId.ToString() == group,
+            "group restored without unrelated earlier removal");
+        Call(host, "trash.restore", new { ids = new[] { desktop } });
+        Check(host.Workspace.Servers.All(s => host.Credentials.Read(s) == Password), "no password loss");
+        Call(host, "node.clear", new { serverIds = new[] { desktop, target } });
+        Call(host, "node.delete", new { id = newNode });
+        Call(host, "server.save", new { id = via, network = new { kind = "vless", link } });
+        Check(host.Workspace.VlessNodes.Count == 1, "inline link added to library");
+        Call(host, "workspace.lock");
+        var reopened = Call(host, "workspace.unlock", new { id = Id(original) });
+        var retained = Id(reopened.GetProperty("nodes")[0]);
+        Call(host, "node.details", new { id = retained });
+        Check(host.Workspace.Servers.Single(s => s.Id == target).Forwards?.Length == 2, "tunnels kept through restart");
+        Console.WriteLine("PASS node masking, atomic assignment, jump protection, tunnels, trash recovery and saved identities.");
     }
 
     private static void LegacySelection(string root)

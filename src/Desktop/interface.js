@@ -11,6 +11,7 @@ const glyphs = {
   key:"M14 15a6 6 0 1 0-5-5l-7 7v5h4v-3h3v-3h3ZM15 8h.5",
   settings:"M4 6h4m4 0h8M4 12h10m4 0h2M4 18h2m4 0h10M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z",
   info:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7v.5",
+  network:"M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4",
   batch:"M9 16H3v-5h6v5Zm12 0h-6v-5h6v5ZM6 16v4h12v-4M12 20V4M8 7l4-4 4 4",
   upload:"M4 15v5h16v-5M12 3v12M7 8l5-5 5 5", download:"M4 15v5h16v-5M12 3v12M7 10l5 5 5-5",
   import:"M14 4h6v16h-6M3 12h12M10 7l5 5-5 5", export:"M9 4H3v16h6M9 12h12m-5-5 5 5-5 5",
@@ -96,11 +97,14 @@ function modal(title,body,action="确定",submit=()=>true,options={}){
     if(options.valid && !options.valid()){resolve(null);return;}
     const dialog=$("modal"),form=$("form"),problem=$("problem"),actions=$("actions");
     let busy=false;
+    clearTimeout(toastTimer);$("toast").hidden=true;
+    form.oninput=form.onchange=()=>{if(!busy)problem.textContent="";};
     function finish(value){
       dialog.close();$("fields").replaceChildren();actions.replaceChildren();
-      dialog.oncancel=form.onsubmit=$("dismiss").onclick=null;resolve(value);
+      dialog.oncancel=form.oninput=form.onchange=form.onsubmit=$("dismiss").onclick=null;resolve(value);
     }
-    const cancel=()=>{if(!busy)finish(null);};
+    const cancel=()=>{if(!busy){options.onCancel?.();finish(null);}};
+    dialog.classList.toggle("wide",!!options.wide);
     dialog.querySelector("h2").textContent=title;
     problem.textContent="";
     $("fields").replaceChildren(...body.filter(Boolean));
@@ -109,7 +113,7 @@ function modal(title,body,action="确定",submit=()=>true,options={}){
     const ok=btn(action,null,options.danger?"danger":"primary");
     ok.type="submit";
     actions.replaceChildren();
-    if(!options.only) actions.append(btn("取消",cancel));
+    if(!options.only) actions.append(btn(options.cancelText||"取消",cancel));
     const choose=async mode=>{
       if(busy)return;
       busy=true;problem.textContent="";
@@ -124,7 +128,9 @@ function modal(title,body,action="确定",submit=()=>true,options={}){
     actions.append(ok);
     form.onsubmit=e=>{e.preventDefault();choose("ok");};
     dialog.showModal();$("fields").scrollTop=0;
-    ($("fields").querySelector("input:not(:disabled):not([type=checkbox]),textarea") || (options.safe?actions.firstChild:ok)).focus();
+    options.ready?.(finish);
+    const first=[...$("fields").querySelectorAll("input:not(:disabled):not([type=checkbox]),textarea")].find(c=>!c.closest("[hidden]"));
+    (first || (options.safe?actions.firstChild:ok)).focus({preventScroll:true});
   }));
   queue=ready.catch(()=>{});
   return ready;

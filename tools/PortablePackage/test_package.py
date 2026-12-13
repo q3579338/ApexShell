@@ -1,15 +1,19 @@
 """Isolated archive tests. No app launch, installer execution or real workspaces."""
 
+import hashlib
+import io
 import plistlib
 import posixpath
 import stat
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 import electron
 import package
+import xray
 from formats import EXEC, Entry, directory_tree, verify_deb, verify_zip, write_deb, write_zip
 
 
@@ -29,7 +33,7 @@ class PackageTests(unittest.TestCase):
         })
         for write, check, args in [
             (write_zip, verify_zip, (tree,)),
-            (write_deb, verify_deb, (package.deb_control(tree, "linux-x64", "1.0.0-preview.1"), tree)),
+            (write_deb, verify_deb, (package.deb_control(tree, "linux-x64", "1.0.0-preview.2"), tree)),
         ]:
             a, b = (self.root / (write.__name__ + i) for i in ("a", "b"))
             write(a, *args)
@@ -43,7 +47,7 @@ class PackageTests(unittest.TestCase):
     def test_plist_paths(self):
         for target in ("Electron.app", "Electron.app/Contents/Frameworks/Electron Helper (Renderer).app"):
             plist_path = package.mac_name(target + "/Contents/Info.plist")
-            raw = package.mac_plist(plist_path, plistlib.dumps({}), "1.0.0-preview.1")
+            raw = package.mac_plist(plist_path, plistlib.dumps({}), "1.0.0-preview.2")
             metadata = plistlib.loads(raw)
             product = metadata["CFBundleExecutable"]
             self.assertTrue(plist_path.endswith(product + ".app/Contents/Info.plist"))
@@ -54,7 +58,7 @@ class PackageTests(unittest.TestCase):
     def test_electron_layouts(self):
         for rid, source in electron.archives(electron.TARGETS).items():
             with self.subTest(rid=rid):
-                tree = directory_tree(package.electron_tree(source, rid, "1.0.0-preview.1"))
+                tree = directory_tree(package.electron_tree(source, rid, "1.0.0-preview.2"))
                 self.assertFalse(any(n.endswith("default_app.asar") for n in tree))
                 links = {n: posixpath.normpath(posixpath.join(posixpath.dirname(n), e.data.decode())).lstrip("/")
                          for n, e in tree.items() if stat.S_ISLNK(e.mode)}
@@ -103,6 +107,60 @@ class PackageTests(unittest.TestCase):
             (self.root / "archive").write_bytes(b"fixture")
             with self.assertRaises(ValueError):
                 electron.checked_file("archive", "0" * 64, download=False)
+
+    @unittest.skipUnless(xray.CACHE.is_dir(), "prepare Xray first")
+    def test_xray_releases(self):
+        expected_license = (package.ROOT / "vendor/Xray/LICENSE.Xray.txt").read_bytes()
+        self.assertEqual(set(xray.RELEASES), set(electron.TARGETS))
+        for rid, (name, archive_hash, binary_hash) in xray.RELEASES.items():
+            with self.subTest(rid=rid):
+                files = xray.payload(rid)
+                self.assertEqual(set(files), {"bridge/xray", "licenses/LICENSE.Xray.txt", "licenses/SOURCE.Xray.txt"})
+                self.assertEqual(files["bridge/xray"].mode, EXEC)
+                self.assertEqual(files["licenses/LICENSE.Xray.txt"], Entry(expected_license))
+                source = files["licenses/SOURCE.Xray.txt"].data.decode()
+                for line in (f"{xray.PROJECT}/tree/v{xray.VERSION}", xray.BASE_URL + name, archive_hash, binary_hash):
+                    self.assertIn(line, source)
+
+    def test_xray_requires_verified_cache(self):
+        name = xray.RELEASES["linux-x64"][0]
+        path = self.root / name
+        with patch.object(xray, "CACHE", self.root), patch("downloads.urllib.request.urlopen") as network:
+            with self.assertRaisesRegex(FileNotFoundError, "xray.py"):
+                xray.payload("linux-x64")
+            path.write_bytes(b"bad cache")
+            with self.assertRaisesRegex(ValueError, "Cache SHA-256"):
+                xray.payload("linux-x64", download=True)
+            self.assertEqual(path.read_bytes(), b"bad cache")
+            network.assert_not_called()
+
+    def test_reject_corrupt_xray_download(self):
+        with patch.object(xray, "CACHE", self.root), patch("downloads.urllib.request.urlopen") as network:
+            network.return_value = io.BytesIO(b"partial archive")
+            with self.assertRaisesRegex(ValueError, "Download SHA-256"):
+                xray.payload("linux-x64", download=True)
+            network.assert_called_once_with(xray.BASE_URL + "Xray-linux-64.zip", timeout=120)
+            self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_reject_invalid_xray_executable(self):
+        binary = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00" + bytes(12)
+        binary_hash = hashlib.sha256(binary).hexdigest()
+        for rid, mode, checksum, reason in [
+            ("linux-x64", EXEC, "0" * 64, "xray SHA-256"),
+            ("linux-x64", stat.S_IFREG | 0o644, binary_hash, "Invalid xray mode"),
+            ("linux-arm64", EXEC, binary_hash, "Expected linux-arm64"),
+            ("osx-x64", EXEC, binary_hash, "Expected osx-x64"),
+        ]:
+            with self.subTest(reason=reason), patch.object(xray, "CACHE", self.root):
+                path = self.root / "fixture.zip"
+                with zipfile.ZipFile(path, "w") as archive:
+                    info = zipfile.ZipInfo("xray")
+                    info.external_attr = mode << 16
+                    archive.writestr(info, binary)
+                    archive.writestr("LICENSE", b"fixture")
+                release = (path.name, package.digest(path), checksum)
+                with patch.dict(xray.RELEASES, {rid: release}), self.assertRaisesRegex(ValueError, reason):
+                    xray.payload(rid)
 
 
 if __name__ == "__main__":

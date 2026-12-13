@@ -17,28 +17,6 @@ internal static class Program
         lock (OutputLock) Console.WriteLine(line);
     }
 
-    private static object DesktopFile(WorkspaceHost workspace, JsonElement args)
-    {
-        var id = args.GetProperty("serverId").GetGuid();
-        var server = workspace.Workspace.Servers.FirstOrDefault(s => s.Id == id && s.Protocol == ProtocolKind.Rdp)
-            ?? throw new ArgumentException("请选择已保存的 RDP 连接。");
-        server.ValidateForConnection();
-        if (server.Route is { Kind: not RouteKind.Direct } || server.RequiresProxy || server.Host.Any(char.IsControl) || server.Username.Any(char.IsControl))
-            throw new InvalidOperationException("当前桌面客户端仅支持 RDP 直连，未启用此连接的代理。");
-        var settings = server.RdpDisplay ?? new();
-        // Do not put a password in a file, URI, environment variable, or process argument.
-        var lines = new List<string> { "full address:s:" + server.Endpoint, "server port:i:" + server.Port,
-            "authentication level:i:2", "prompt for credentials:i:1", "redirectdrives:i:0",
-            settings.FullScreen ? "screen mode id:i:2" : "screen mode id:i:1" };
-        if (!string.IsNullOrWhiteSpace(server.Username)) lines.Add("username:s:" + server.Username);
-        if (settings.Width != null && settings.Height != null)
-        {
-            lines.Add("desktopwidth:i:" + settings.Width);
-            lines.Add("desktopheight:i:" + settings.Height);
-        }
-        return new { content = string.Join("\r\n", lines) + "\r\n" };
-    }
-
     private static async Task<int> Main(string[] args)
     {
         if (args is not [string root] || !Path.IsPathFullyQualified(root)) return 2;
@@ -50,6 +28,7 @@ internal static class Program
         using var stop = new CancellationTokenSource();
         using var workspace = new WorkspaceHost(root);
         using var sessions = new SessionHost(workspace, Emit);
+        using var desktops = new DesktopRoutes();
         var inFlight = new ConcurrentDictionary<long, Task>();
 
         async Task Dispatch(long id, string method, JsonElement fields)
@@ -57,15 +36,18 @@ internal static class Program
             try
             {
                 object? result;
+                if (method is "session.open" or "rdp.file") workspace.CheckConnectionVersion(fields);
                 if (method.StartsWith("session.", StringComparison.Ordinal) || method.StartsWith("sftp.", StringComparison.Ordinal))
                     result = await sessions.HandleAsync(method, fields, stop.Token);
                 else if (method == "rdp.file")
-                    result = DesktopFile(workspace, fields);
+                    result = await desktops.OpenAsync(workspace, fields, stop.Token);
+                else if (method == "rdp.list") result = desktops.List();
+                else if (method == "rdp.close") result = desktops.Close(fields.GetProperty("leaseId").GetString());
                 else
                 {
                     if ((method is "workspace.lock" or "workspace.create" or "workspace.unlock" or "workspace.switch" or "workspace.restore")
-                        && (sessions.HasSessions || !inFlight.IsEmpty))
-                        throw new InvalidOperationException("请先关闭 SSH 标签并等待传输结束，再切换工作区。");
+                        && (desktops.HasSessions || sessions.HasSessions || !inFlight.IsEmpty))
+                        throw new InvalidOperationException("请先关闭 SSH 标签和远程桌面代理，并等待传输结束。");
                     result = workspace.Handle(method, fields);
                 }
                 Emit(new { id, result });

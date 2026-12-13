@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using SshWorkbench.Core;
+using SshWorkbench.Desktop;
 
 namespace ApexShell.Bridge;
 
@@ -39,6 +40,7 @@ internal sealed partial class WorkspaceHost : IDisposable
     }
 
     private Session Current => active ?? throw new InvalidOperationException("请先解锁工作区。");
+    public PortableVault Vault => Current.Vault;
     public Workspace Workspace => Current.Workspace;
     public PortableCredentials Credentials => Current.Credentials;
     public SshKeyLibrary Keys => Current.Keys;
@@ -77,8 +79,15 @@ internal sealed partial class WorkspaceHost : IDisposable
                 using (var backup = OpenBackup(args, out var digest))
                     return new { Digest = digest, backup.Summary, backup.Created, Protected = backup.ProtectedWorkspace };
             case "workspace.export": return Export(args);
+            case "node.parse": return Details(VlessNode.Parse(Text(args, "link") ?? ""));
+            case "node.details": return Details(VlessNode.Load(Node(Text(args, "id")).Route, Vault));
+            case "node.save": SaveNode(args); break;
+            case "node.delete": DeleteNode(args); break;
+            case "node.apply": ApplyNodes(args, clear: false); break;
+            case "node.clear": ApplyNodes(args, clear: true); break;
             case "server.save": SaveServer(args); break;
             case "server.delete": Delete(args, group: false); break;
+            case "trash.restore": RestoreDeleted(args); break;
             case "group.save": SaveGroup(args); break;
             case "group.delete": Delete(args, group: true); break;
             case "key.import":
@@ -146,12 +155,18 @@ internal sealed partial class WorkspaceHost : IDisposable
         {
             Unlocked = active != null, Id = selected?.Id, Name = selected?.Name, Workspaces = choices,
             Groups = ws?.Groups.Select(g => new { g.Id, g.Name, g.ParentId }).ToArray() ?? [],
+            Trash = ws == null ? [] : TrashRows(ws),
+            Nodes = ws?.VlessNodes.Select(node => new
+            {
+                Id = NodeId(node.Route), node.Name, node.Notes, node.Route.Host, node.Route.Port, Usage = ws.VlessUsage(node)
+            }).ToArray() ?? [],
             Servers = ws?.Servers.Select(s => new
             {
                 s.Id, s.Name, s.Host, s.Port, s.Username, s.GroupId, s.Notes, s.Encoding, s.RdpDisplay,
                 Protocol = s.Protocol == ProtocolKind.Rdp ? "rdp" : "ssh",
                 Authentication = s.Authentication == AuthenticationKind.PrivateKey ? "privateKey" : "password",
                 s.ManagedKeyId, HasPassword = saved![s.Id], s.RequiresProxy,
+                Network = NetworkInfo(s.Route), Forwards = s.Forwards ?? [], s.EnableExecChannel, Version = ConnectionVersion(s),
                 Route = (s.Route?.Kind ?? RouteKind.Direct).ToString().ToLowerInvariant()
             }).ToArray() ?? [],
             Keys = active?.Keys.Entries.Values.Select(k => new { k.Id, k.Name, k.Type, k.Bits, k.Fingerprint }).ToArray() ?? [],

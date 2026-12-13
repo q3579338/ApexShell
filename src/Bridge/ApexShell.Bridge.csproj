@@ -4,13 +4,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifiers>osx-x64;osx-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
     <AssemblyName>ApexShell.Bridge</AssemblyName>
-    <Version>1.0.0-preview.1</Version>
+    <Version>1.0.0-preview.2</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>none</DebugType>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../App/VlessNode.cs;../App/VlessForm.cs" Link="Shared/%(Filename)%(Extension)" />
     <ProjectReference Include="../Core/SshWorkbench.Core.csproj" />
   </ItemGroup>
 </Project>

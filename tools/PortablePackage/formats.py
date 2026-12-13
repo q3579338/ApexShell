@@ -3,6 +3,7 @@
 import gzip
 import io
 import stat
+import struct
 import tarfile
 import zipfile
 from dataclasses import dataclass
@@ -23,6 +24,18 @@ EPOCH = 315532800  # 1980-01-01 UTC, also the first date supported by ZIP
 def require(condition, label):
     if not condition:
         raise ValueError(label)
+
+
+def check_native(data, rid, label):
+    os_name, cpu = rid.split("-")
+    require(len(data) >= 32, f"Truncated native binary at {label}")
+    if os_name == "osx":
+        expected = {"x64": 0x01000007, "arm64": 0x0100000C}[cpu]
+        valid = data[:4] == b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I", data, 4)[0] == expected
+    else:
+        expected = {"x64": 62, "arm64": 183}[cpu]
+        valid = data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == expected
+    require(valid, f"Expected {rid} native binary at {label}")
 
 
 def directory_tree(files):

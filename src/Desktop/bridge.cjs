@@ -8,7 +8,7 @@ class Bridge {
     this.queue = new Map();
     this.id = 0;
     this.onEvent = onEvent;
-    this.child = spawn(file, argv, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    this.child = spawn(file, argv, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, detached: process.platform !== "win32" });
     const offline = () => {
       if (this.offline) return;
       this.offline = true;
@@ -18,6 +18,11 @@ class Bridge {
       if (!this.closing) this.onEvent({event:"offline", error:error.message});
     };
     this.child.once("error", offline);
+    // The Unix bridge owns its own process group. Reap its node processes if the bridge crashes.
+    if (process.platform !== "win32") this.child.once("exit",()=>{
+      const pid = this.child.pid;
+      if (pid > 1) try { process.kill(-pid, "SIGTERM"); } catch {}
+    });
     this.child.once("close", offline);
     this.child.stdin.on("error", offline);
     createInterface({input:this.child.stdout, crlfDelay:Infinity}).on("line", line => {

@@ -78,17 +78,10 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
         tab?.Terminal is { } terminal && !tab.Token.IsCancellationRequested
             ? terminal : throw new InvalidOperationException("该 SSH 标签尚未连接或已关闭。");
 
-    private async Task<object> OpenAsync(string id, JsonElement args, CancellationToken token)
+    private string LoginSecret(ServerProfile server, JsonElement args, string field)
     {
-        var serverId = args.GetProperty("serverId").GetGuid();
-        var size = Size(args, required: false);
-        var server = workspace.Workspace.Servers.FirstOrDefault(item => item.Id == serverId)
-            ?? throw new ArgumentException("未找到这条连接，请刷新连接列表。");
         if (server.Protocol != ProtocolKind.Ssh) throw new ArgumentException("请选择 SSH 连接。");
-        if (server.RequiresProxy || server.Route is { Kind: not RouteKind.Direct })
-            throw new InvalidOperationException("当前客户端不支持此连接的网络路径，已停止连接。");
-        if (server.Forwards is { Length: > 0 })
-            throw new InvalidOperationException("当前客户端不支持端口转发，已停止连接。");
+        // Reject external key paths before validation can even probe the local filesystem.
         if (server.Authentication == AuthenticationKind.PrivateKey)
         {
             if (server.ManagedKeyId is not Guid key || !workspace.Keys.Entries.ContainsKey(key))
@@ -97,9 +90,34 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
         else if (server.Authentication != AuthenticationKind.Password)
             throw new InvalidOperationException("当前客户端不支持此认证方式。");
         server.ValidateForConnection();
-        var secret = server.Authentication == AuthenticationKind.PrivateKey ? string.Empty :
-            (args.TryGetProperty("secret", out var field) ? field.GetString() : null)
-            ?? workspace.Credentials.Read(server) ?? throw new InvalidOperationException("请先输入 SSH 登录密码。");
+        if (server.Authentication == AuthenticationKind.PrivateKey) return string.Empty;
+        return (args.TryGetProperty(field, out var input) ? input.GetString() : null)
+            ?? workspace.Credentials.Read(server)
+            ?? throw new InvalidOperationException(field == "jumpSecret" ? "请先输入跳板机登录密码。" : "请先输入 SSH 登录密码。");
+    }
+
+    private async Task<object> OpenAsync(string id, JsonElement args, CancellationToken token)
+    {
+        var serverId = args.GetProperty("serverId").GetGuid();
+        var size = Size(args, required: false);
+        var server = workspace.Workspace.Servers.FirstOrDefault(item => item.Id == serverId)
+            ?? throw new ArgumentException("未找到这条连接，请刷新连接列表。");
+        var secret = LoginSecret(server, args, "secret");
+        // Resolve both identities before yielding. A later profile edit must not redirect this tab.
+        ServerProfile? jump = null;
+        string? jumpSecret = null, proxyPassword = null;
+        if (server.Route is { Kind: RouteKind.Jump } settings)
+        {
+            jump = workspace.Workspace.Servers.FirstOrDefault(item => item.Id == settings.JumpId);
+            if (jump == null || jump.Route is { Kind: not RouteKind.Direct } || jump.RequiresProxy)
+                throw new InvalidOperationException("请选择一台可以直连的 SSH 跳板机。");
+            jumpSecret = LoginSecret(jump, args, "jumpSecret");
+        }
+        else if (server.Route is { Kind: RouteKind.Http or RouteKind.Socks5, User.Length: > 0 })
+        {
+            proxyPassword = (args.TryGetProperty("proxyPassword", out var input) ? input.GetString() : null)
+                ?? throw new InvalidOperationException("请先输入代理密码。");
+        }
         Tab tab;
         lock (gate)
         {
@@ -114,7 +132,14 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
         {
             await Task.Yield();
             tab.Token.ThrowIfCancellationRequested();
-            tab.Terminal = await tab.Transport.OpenTerminalAsync(server, secret, tab.Approve, size, tab.Token);
+            if (jump != null)
+                tab.Route = await tab.Transport.OpenJumpAsync(server, jump, jumpSecret!, tab.Approve, tab.Token);
+            else if (server.Route?.Kind == RouteKind.Vless)
+                tab.Route = await NodeProxy.StartSshAsync(server, workspace.Vault, tab.Token);
+            else if (proxyPassword != null)
+                tab.Route = new SshRoute(proxyPassword);
+            tab.Token.ThrowIfCancellationRequested();
+            tab.Terminal = await tab.Transport.OpenTerminalAsync(server, secret, tab.Approve, size, tab.Token, route: tab.Route);
             tab.Token.ThrowIfCancellationRequested();
         }
         catch (Exception error)
@@ -126,7 +151,12 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
             throw new IOException(error switch
             {
                 HostPinException => "主机指纹未确认，已停止连接。",
+                NodeProxyException => error.Message,
+                ProxyException => "无法通过代理连接，请核对代理地址和认证信息。",
+                SshAuthenticationException when jump != null && tab.Route == null => "跳板机认证失败，请核对用户名和密码或托管密钥。",
                 SshAuthenticationException => "SSH 认证失败，请检查用户名和密码或托管密钥。",
+                SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse } when server.Forwards is { Length: > 0 }
+                    => "端口转发的监听端口已占用，请更换端口。",
                 SocketException => "无法连接 SSH 服务器，请检查地址、端口及网络。",
                 SshOperationTimeoutException or TimeoutException => "SSH 连接超时，请稍后重试。",
                 _ => "无法建立 SSH 会话，请检查服务器和连接设置。"

@@ -90,9 +90,11 @@ tbody tr{cursor:default}
 tbody tr:hover{background:#f3f7fa}
 td svg{display:inline-block;vertical-align:middle;margin:0 7px 1px 0}
 td button svg{margin:0}
-.connections th:nth-child(1){width:26%}
-.connections th:nth-child(2){width:25%}
-.connections th:nth-child(3){width:76px}
+.connections{min-width:630px}
+.connections th:nth-child(1){width:20%}
+.connections th:nth-child(2){width:19%}
+.connections th:nth-child(5){width:19%}
+.connections th:nth-child(3){width:69px}
 .connections th:last-child{width:98px}
 .connections td:last-child{text-align:right}
 td button.plain{color:var(--blue);font-size:13px}
@@ -100,7 +102,7 @@ td button.plain{color:var(--blue);font-size:13px}
 #empty>svg{height:40px;width:40px;color:#85909a;stroke-width:1.25;margin-bottom:5px}
 #empty p{max-width:360px}
 footer{height:31px;flex:none;background:var(--soft);border-top:1px solid var(--line);padding:0 12px;font-size:12px;color:#41474e}
-#cancelTransfer{font-size:12px;padding:2px 5px;min-height:23px}
+#stopOpening,#cancelTransfer{font-size:12px;padding:2px 5px;min-height:23px}
 #monitor{padding:10px 13px 12px;font-size:12px;border-top:1px solid var(--line);max-height:40vh;overflow:auto;font-variant-numeric:tabular-nums}
 #monitor h2{font-size:13px;margin-bottom:7px}
 #monitor p{margin-top:6px}
@@ -145,7 +147,7 @@ dialog::backdrop{background:#1723374d}
 #fields>*{flex-shrink:0}
 #fields label:not(.check){font-size:13px;display:grid;gap:4px}
 #fields input,#fields textarea,#fields select{font-size:14px}
-#fields .pair{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+#fields .pair{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 #fields .pair.narrow{grid-template-columns:minmax(0,1fr) 104px}
 #fields .filepick{display:flex;align-items:center;gap:10px}
 #fields p{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
@@ -157,4 +159,31 @@ dialog::backdrop{background:#1723374d}
 #toast{position:fixed;z-index:100;bottom:40px;left:50%;transform:translateX(-50%);padding:10px 16px;max-width:min(550px,85vw);background:#25303a;color:white;border-radius:6px;font-size:14px;box-shadow:0 2px 8px #0002;overflow-wrap:anywhere}
 .targets{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:4px 10px}
 .targets label{padding:6px 0;overflow-wrap:anywhere}
-@media(max-width:990px){:root{--left:222px}.connections th:nth-child(5),.connections td:nth-child(5){display:none}.homeHead{padding:16px}.homeHead button{font-size:13px}.tools .hint{display:none}.dockbar button{padding:5px 8px}}
+dialog.wide{width:min(624px,95vw)}
+#fields:has(.editorTabs){padding-top:0;min-height:min(395px,62vh)}
+#fields label{min-width:0}
+.editorTabs{display:flex;align-items:center;position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line);gap:8px}
+.editorTabs button.plain{padding:11px 15px 10px;border-radius:0;color:var(--muted)}
+.editorTabs button.active{box-shadow:inset 0 -2px var(--blue);color:var(--blue);font-weight:600}
+.formPage,.mappingList{display:flex;flex-direction:column;gap:10px;min-width:0}
+.routeSummary{padding:8px 10px;min-width:0;gap:8px;text-align:left}
+.routeSummary svg,.nodes svg{color:var(--blue)}
+.mapping{display:grid;grid-template-columns:130px 97px minmax(106px,1fr) 97px 30px;gap:8px;align-items:end}
+.mapping .icon{margin-bottom:3px}
+.inlineError{font-size:13px;color:#b63025}
+.inlineError:empty,.nodeInfo:empty{display:none}
+.nodes{padding:5px;min-height:153px;max-height:min(350px,45vh);overflow:auto;border:1px solid var(--line);border-radius:5px}
+.nodes>p{margin:52px auto;text-align:center}
+.nodes .item{display:grid;grid-template-columns:19px minmax(0,1fr) minmax(0,1.25fr) 53px;gap:8px;height:36px}
+.nodes .item span:nth-child(3),.assignment label span:last-child{color:var(--muted);font-size:13px}
+.nodeInfo p{margin-top:4px}
+.relay{overflow-wrap:anywhere;padding:6px 0}
+.trashList .check{display:grid;grid-template-columns:18px 20px minmax(0,1fr) 50px max-content}
+.trashList .check:hover{background:var(--soft)}
+.targets.assignment{padding:3px;max-height:min(310px,41vh)}
+.targets.assignment label.check{display:grid;grid-template-columns:18px 20px 1fr 1.14fr 1fr;padding:7px 8px;cursor:pointer}
+.assignment label:hover{background:var(--soft)}
+.assignment label:has(:checked){background:var(--select)}
+#rdpRoutes{color:var(--blue);font-size:13px}
+@media(max-width:1080px){#importBackup,.connections th:nth-child(6),.connections td:nth-child(6){display:none}}
+@media(max-width:990px){:root{--left:222px}.connections{min-width:565px}.connections th:nth-child(5){width:21%}.homeHead{padding:16px}.homeHead button{font-size:13px}.tools .hint{display:none}.dockbar button{padding:5px 8px}}

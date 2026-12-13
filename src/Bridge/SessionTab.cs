@@ -20,6 +20,7 @@ internal sealed partial class SessionHost
         internal ServerProfile Server { get; }
         internal string Secret { get; private set; }
         internal SshTransport Transport { get; }
+        internal SshRoute? Route;
         internal volatile TerminalSession? Terminal;
         internal readonly SemaphoreSlim FileGate = new(1, 1);
         internal RemoteFiles? Files;
@@ -93,18 +94,22 @@ internal sealed partial class SessionHost
         internal async Task CleanupAsync()
         {
             // Let a cancelling transfer clean up its own temporary file before disconnecting SFTP.
-            await StopAsync();
-            await FileGate.WaitAsync();
-            try
-            {
-                Secret = string.Empty;
-                Files?.Dispose();
-                Terminal?.Dispose();
-            }
+            try { await StopAsync(); }
             finally
             {
-                FileGate.Release();
-                lifetime.Dispose();
+                await FileGate.WaitAsync();
+                try
+                {
+                    Secret = string.Empty;
+                    using var route = Route;
+                    using var terminal = Terminal;
+                    Files?.Dispose();
+                }
+                finally
+                {
+                    FileGate.Release();
+                    lifetime.Dispose();
+                }
             }
         }
     }

@@ -13,6 +13,8 @@
 <script defer src="workspace.js"></script>
 <script defer src="sessions.js"></script>
 <script defer src="files.js"></script>
+<script defer src="network.js"></script>
+<script defer src="nodes.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -28,6 +30,7 @@
     <header><button id="space" class="plain" title="切换工作区"></button><button aria-label="工作区菜单" id="menu" class="icon" data-icon="more"></button></header>
     <div class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索连接或分组" aria-label="搜索连接或分组"><kbd>Ctrl K</kbd></div>
     <div class="bar section"><b>连接管理器</b><span class="fill"></span>
+      <button class="icon" id="nodes" data-icon="network" title="VLESS 节点管理"></button>
       <button class="icon" id="addGroup" data-icon="folderPlus" title="新建分组"></button>
       <button class="icon" id="addServer" data-icon="plus" title="新建连接"></button>
     </div>
@@ -42,6 +45,7 @@
       <div id="tabs" role="tablist"></div>
       <button class="icon" id="newTab" data-icon="plus" title="新建连接"></button>
       <span class="fill"></span>
+      <button hidden id="rdpRoutes" class="plain"></button>
       <button class="plain" id="batch" data-icon="batch">多机上传</button>
       <button class="icon" id="info" title="关于 ApexShell" data-icon="info"></button>
     </header>
@@ -49,10 +53,11 @@
       <div class="homeHead">
         <div><h1 id="heading">全部连接</h1><p id="totals"></p></div>
         <span class="fill"></span>
+        <button id="batchRoute" data-icon="network">批量代理</button>
         <button id="importBackup" data-icon="import">导入备份</button>
         <button class="primary" id="newServer" data-icon="plus">新建连接</button>
       </div>
-      <div class="tableWrap"><table class="connections"><thead><tr><th>名称</th><th>主机</th><th>端口</th><th>用户名</th><th>分组</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="tableWrap"><table class="connections"><thead><tr><th>名称</th><th>主机</th><th>端口</th><th>用户名</th><th>网络</th><th>分组</th><th></th></tr></thead><tbody id="rows"></tbody></table>
         <section id="empty" hidden></section>
       </div>
     </section>
@@ -87,11 +92,11 @@
         </div>
       </section>
     </section>
-    <footer><span id="status" role="status"></span><span class="fill"></span><button id="cancelTransfer" hidden>取消传输</button><span id="sessionCount"></span></footer>
+    <footer><span id="status" role="status"></span><span class="fill"></span><button id="stopOpening" hidden>停止排队</button><button id="cancelTransfer" hidden>取消传输</button><span id="sessionCount"></span></footer>
   </section>
 </main>
 <div id="context" hidden></div>
-<dialog id="modal"><form id="form" autocomplete="off">
+<dialog id="modal"><form id="form" novalidate autocomplete="off">
   <header><h2></h2><button id="dismiss" class="icon" type="button" data-icon="x" aria-label="关闭"></button></header>
   <div id="fields"></div>
   <div id="problem" role="alert"></div>

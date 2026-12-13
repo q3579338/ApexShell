@@ -51,22 +51,67 @@ internal sealed partial class WorkspaceHost
         Commit(next);
     }
 
+    private sealed record TrashRow(Guid Id, string Name, string Kind, DateTimeOffset? DeletedAt);
+
+    private static TrashRow[] TrashRows(Workspace ws)
+    {
+        // Only the root of each removed subtree is selectable. A previous, separate removal
+        // must keep its own restore action even if its parent has since moved to the trash.
+        var groups = ws.DeletedGroups.Select(g => g.Id).ToHashSet();
+        bool Show(Guid id, Guid? parent) => parent is not Guid p || !groups.Contains(p) || !ws.SameRemoval(id, p);
+        DateTimeOffset? When(Guid id) => ws.DeletedAt.TryGetValue(id, out var stamp) ? stamp : null;
+        return ws.DeletedGroups.Where(g => Show(g.Id, g.ParentId)).Select(g => new TrashRow(g.Id, g.Name, "group", When(g.Id)))
+            .Concat(ws.DeletedServers.Where(s => Show(s.Id, s.GroupId))
+                .Select(s => new TrashRow(s.Id, s.Name, s.Protocol == ProtocolKind.Ssh ? "ssh" : "rdp", When(s.Id))))
+            .OrderByDescending(r => r.DeletedAt).ToArray();
+    }
+
+    private void RestoreDeleted(JsonElement args)
+    {
+        var ids = args.GetProperty("ids").EnumerateArray().Select(x => x.GetGuid()).ToHashSet();
+        var records = TrashRows(Workspace).Where(r => ids.Contains(r.Id)).ToArray();
+        if (ids.Count == 0 || records.Length != ids.Count) throw new ArgumentException("请重新选择要恢复的记录。");
+        var next = Workspace.Copy();
+        var restored = next.RestoreDeleted(records.Where(r => r.Kind != "group").Select(r => r.Id).ToHashSet(),
+            records.Where(r => r.Kind == "group").Select(r => r.Id).ToHashSet(), out int requested);
+        if (restored != requested || restored < ids.Count)
+            throw new ArgumentException("有同名分组或重复连接，本次未恢复。请先处理冲突或分开恢复。");
+        var activeIds = Workspace.Servers.Select(s => s.Id).ToHashSet();
+        foreach (var server in next.Servers.Where(s => !activeIds.Contains(s.Id)))
+        {
+            if (server.Route is not { Kind: RouteKind.Jump, JumpId: Guid id }) continue;
+            var deleted = next.DeletedServers.FirstOrDefault(s => s.Id == id);
+            if (deleted != null)
+                throw new ArgumentException($"「{server.Name}」需要跳板机「{deleted.Name}」，请同时勾选它或它所在的分组。");
+        }
+        next.CollectVlessNodes();
+        Commit(next);
+    }
+
     private void Delete(JsonElement args, bool group)
     {
-        var id = Id(args) ?? throw new ArgumentException("请选择记录。");
         var next = Workspace.Copy();
+        var removed = new HashSet<Guid>();
         if (group)
         {
+            var id = Id(args) ?? throw new ArgumentException("请选择分组。");
             if (next.Groups.All(g => g.Id != id)) throw new ArgumentException("分组不存在。");
-            if (next.Groups.Any(g => g.ParentId == id) || next.Servers.Any(s => s.GroupId == id))
-                throw new ArgumentException("请先移走或删除组内的连接和子分组。");
-            next.MoveToDeleted(new HashSet<Guid>(), new HashSet<Guid> { id });
+            if (!Flag(args, "includeChildren") && (next.Groups.Any(g => g.ParentId == id) || next.Servers.Any(s => s.GroupId == id)))
+                throw new ArgumentException("请确认是否一并删除组内的连接和子分组。");
+            next.MoveToDeleted(removed, new HashSet<Guid> { id });
+            removed.UnionWith(next.DeletedServers.Where(s => next.SameRemoval(s.Id, id)).Select(s => s.Id));
         }
         else
         {
-            if (next.Servers.All(s => s.Id != id)) throw new ArgumentException("连接不存在。");
-            next.MoveToDeleted(new HashSet<Guid> { id }, new HashSet<Guid>());
+            if (args.TryGetProperty("serverIds", out var ids))
+                removed.UnionWith(ids.EnumerateArray().Select(x => x.GetGuid()));
+            else removed.Add(Id(args) ?? throw new ArgumentException("请选择连接。"));
+            if (removed.Count == 0 || next.Servers.Count(s => removed.Contains(s.Id)) != removed.Count)
+                throw new ArgumentException("请重新选择要删除的连接。");
+            next.MoveToDeleted(removed, new HashSet<Guid>());
         }
+        if (next.Servers.Any(s => s.Route is { Kind: RouteKind.Jump, JumpId: Guid jump } && removed.Contains(jump)))
+            throw new ArgumentException("有其他连接在使用所选的 SSH 跳板机，请先修改关联连接。");
         Commit(next);
     }
 
@@ -141,8 +186,11 @@ internal sealed partial class WorkspaceHost
             GroupId = groupId, Encoding = encoding, RdpDisplay = display, Notes = Text(args, "notes") ?? old?.Notes,
             Authentication = auth, ManagedKeyId = key, KeyPath = keepExternal ? old?.KeyPath : null
         };
+        profile = WithNetwork(profile, args);
         if (old == null) next.Servers.Add(profile);
         else next.Servers[next.Servers.IndexOf(old)] = profile;
+
+        if (profile.Route?.Kind == RouteKind.Vless) next.CollectVlessNodes();
 
         // A blank password preserves only the same identity. It never follows a change of host, user or protocol.
         var changed = old != null && !SameCredential(old, profile);

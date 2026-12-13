@@ -2,7 +2,7 @@
 
 **Windows x64 · 0.8.0**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)
 
-**[macOS、Ubuntu 和 Debian 桌面预览版](docs/desktop-1.0.md)**　1.0 开发版已支持 SSH 标签、SFTP、多机上传，以及与 Windows 0.8 互通的加密工作区备份。安装包和测试范围见指南。
+**[macOS、Ubuntu 和 Debian 桌面预览版](docs/desktop-1.0.md)**　1.0 开发版支持 SSH、SFTP、多机上传、批量设置 VLESS、跳板机和双向 SSH 隧道。可与 Windows 0.8 互导加密工作区备份。安装方式和测试范围见指南。
 
 ApexShell 的 Windows 版是一款独立开发的便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 

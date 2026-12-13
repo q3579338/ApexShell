@@ -2,12 +2,14 @@
 function setState(next) {
   const changed=next.id!==app.state?.id || next.unlocked!==app.state?.unlocked;
   if(changed){
+    resetSelection();clearInterval(rdpTimer);$("rdpRoutes").hidden=true;
     app.collapsed.clear();app.filter=$("search").value="";app.group=app.commandGroup=null;
     $("shortcuts").replaceChildren();$("commandGroups").replaceChildren();
     $("tree").replaceChildren();$("rows").replaceChildren();$("entries").replaceChildren();
     $("space").replaceChildren();$("heading").textContent="全部连接";status("");
   }
   app.state=next;
+  if(app.group&&!next.groups.some(g=>g.id===app.group))app.group=null;
   $("start").hidden=next.unlocked;$("shell").hidden=!next.unlocked;
   if(!next.unlocked){renderWelcome();return;}
   $("space").replaceChildren(Object.assign(el("img"),{src:"icon.png",alt:""}),el("span","truncate",next.name),icon("down","chevron"));
@@ -24,6 +26,8 @@ async function mutate(method,args){
   return result;
 }
 function requireIdle(){
+  if(!$("rdpRoutes").hidden)throw new Error("请先在右上角「RDP 代理」中停止运行的代理。");
+  if(app.batchOpening)throw new Error("请先等待批量连接结束，或在底栏停止排队。");
   if(app.tabs.size || app.transfer)throw new Error("请关闭 SSH 标签并等待传输完成，再切换或锁定工作区。");
 }
 function renderWelcome(){
@@ -127,16 +131,45 @@ async function groupEditor(group={},parentId=app.group){
     ()=>mutate("group.save",{id:group.id,name:name.value,parentId:parent.value||null}));
 }
 async function removeGroup(group){
-  if(await ask("删除分组","确定删除空分组「"+group.name+"」？","删除",true)){
-    if(app.group===group.id)app.group=null;
-    await mutate("group.delete",{id:group.id});
-  }
+  if(await ask("删除分组","「"+group.name+"」及其所有子分组和连接将一起移到回收站。已打开的会话会保持连接。","删除",true))
+    await mutate("group.delete",{id:group.id,includeChildren:true});
 }
 async function removeServer(server){
-  if(await ask("删除连接","确定删除「"+server.name+"」？已打开的会话会保持连接。","删除",true))
-    await mutate("server.delete",{id:server.id});
+  const rows=Array.isArray(server)?server:[server];
+  const label=rows.length===1?"「"+rows[0].name+"」":"选中的 "+rows.length+" 条连接";
+  if(await ask("删除连接","确定将"+label+"移到回收站？已打开的会话会保持连接。","删除",true))
+    await mutate("server.delete",{serverIds:rows.map(s=>verifiedServer(s).id)});
 }
-async function serverEditor(s={},groupId=app.group){
+async function showTrash(){
+  const list=el("div","targets trashList"),entries=app.state.trash.map(r=>{
+    const caption=r.kind==="group"?"分组":r.kind.toUpperCase();
+    const row=check(""),when=r.deletedAt?new Date(r.deletedAt).toLocaleString():"";
+    row.append(r.kind==="group"?icon("folder","folder"):serverIcon({protocol:r.kind}),
+      el("span","truncate",r.name),el("span","hint",caption),el("span","hint",when));
+    row.title=r.name;list.append(row);
+    return {id:r.id,row};
+  });
+  if(!entries.length)return modal("回收站",[paragraph("回收站为空。")],"关闭",()=>true,{only:true});
+  const restored=await modal("回收站",[paragraph("已删除的项目保留 30 天。恢复分组时，一起删除的子分组和连接也会还原。"),list],
+    "恢复所选",()=>{
+      const ids=entries.filter(v=>v.row.firstChild.checked).map(v=>v.id);
+      if(!ids.length)throw new Error("请先勾选要恢复的项目。");
+      return mutate("trash.restore",{ids});
+    },{wide:true});
+  if(restored){
+    app.group=null;app.filter=$("search").value="";renderTree();renderHome();
+    const repair=restored.servers.filter(s=>{
+      if(s.route!=="jump")return false;
+      const jump=getServer(s.network.jumpId);
+      return !jump||jump.protocol!=="ssh"||jump.route!=="direct"||jump.requiresProxy;
+    });
+    if(repair.length)await modal("已恢复，请重新指定跳板机",[
+      paragraph("以下连接的跳板机已更改或不存在。请在「代理服务器」里重选后再打开。"),
+      paragraph(repair.map(s=>s.name).join("、"),"")],"关闭",()=>true,{only:true});
+    else notify("已恢复到连接管理器。");
+  }
+}
+async function serverEditor(s={},groupId=app.group,tab=0){
   const protocol=select([["ssh","SSH"],["rdp","Windows · RDP"]],s.protocol||"ssh");
   const group=groupSelect(s.id?s.groupId:groupId),name=field(s.name,"默认使用主机地址"),host=field(s.host,"IP 地址或域名");
   const port=field(s.port||22,"","number"),user=field(s.username),password=secret(s.hasPassword?"••••••••   已保存，留空保留":"留空则连接时询问");
@@ -151,28 +184,36 @@ async function serverEditor(s={},groupId=app.group){
   const prompt=paragraph("外部远程桌面客户端会自行询问密码。保存的 RDP 凭据可以随工作区迁移。");
   const reminder=paragraph("更改主机、端口、用户名或认证方式后，不会沿用旧密码。");
   const keyInfo=paragraph("需要新私钥时，请先从左下角的钥匙按钮导入。");
+  const encodingNames=new Set(["utf-8","gb2312","gb18030","big5","shift_jis","iso-8859-1",s.encoding||"utf-8"]);
+  const encoding=select([...encodingNames].map(x=>[x,x.toUpperCase()]),s.encoding||"utf-8");
+  const terminal=pair(credentials,label("终端编码",encoding));
+  const net=networkEditor(s,protocol);
   function sync(){
+    net.refresh();
     const ssh=protocol.value==="ssh",useKey=ssh&&!!auth.value;
     rdp.hidden=full.hidden=prompt.hidden=ssh;
-    credentials.hidden=!ssh;keyInfo.hidden=!ssh||(!hasExternal&&app.state.keys.length>0);
+    terminal.hidden=!ssh;keyInfo.hidden=!ssh||(!hasExternal&&app.state.keys.length>0);
     pw.hidden=useKey;clear.hidden=useKey||!s.hasPassword;reminder.hidden=!s.hasPassword;
   }
   protocol.onchange=()=>{if(["3389","22"].includes(port.value))port.value=protocol.value==="rdp"?3389:22;sync();};
-  auth.onchange=sync;sync();
-  await modal(s.id?"编辑连接":"新建连接",[
-    pair(label("协议",protocol),label("分组",group)),label("名称",name),
-    pair(label("主机",host),label("端口",port),true),label("用户名",user),credentials,keyInfo,pw,clear,reminder,rdp,full,prompt,
-    s.requiresProxy||s.route&&s.route!=="direct"?paragraph("此连接的网络路径会原样保留。本版不支持该路径，不会改为直连。"):null,label("备注",notes)
-  ],"保存",()=>{
+  net.general.append(pair(label("协议",protocol),label("分组",group)),label("名称",name),
+    pair(label("主机",host),label("端口",port),true),label("用户名",user),terminal,keyInfo,
+    pw,clear,reminder,rdp,full,prompt,net.summary,net.exec,net.warning,label("备注",notes));
+  auth.onchange=sync;sync();net.go(tab);
+  await modal(s.id?"编辑连接":"新建连接",[net.tabBar,...net.pages],"保存",()=>{
     const ssh=protocol.value==="ssh",key=ssh&&auth.value;
-    return mutate("server.save",{id:s.id,name:name.value.trim()||host.value.trim(),protocol:protocol.value,groupId:group.value||null,
+    return mutate("server.save",{...net.data(),encoding:ssh?encoding.value:undefined,id:s.id,name:name.value.trim()||host.value.trim(),protocol:protocol.value,groupId:group.value||null,
       host:host.value.trim(),port:Number(port.value),username:user.value,authentication:key?"privateKey":"password",
       managedKeyId:key&&key!=="external"?key:null,password:key?"":password.value,clearPassword:!key&&clear.firstChild.checked,
       notes:notes.value,rdpDisplay:ssh?null:{width:width.value?Number(width.value):null,height:height.value?Number(height.value):null,fullScreen:full.firstChild.checked}});
-  });
+  },{wide:true});
 }
 function serverMenu(e,s){
-  menu(e,[[s.protocol==="rdp"?"rdp":"terminal","打开连接",()=>connect(s)],["edit","编辑连接",()=>serverEditor(s)],null,["trash","删除连接",()=>removeServer(s)]]);
+  const items=[[s.protocol==="rdp"?"rdp":"terminal","打开连接",()=>connect(s)],["edit","编辑连接",()=>serverEditor(s)],
+    null,["network","代理服务器",()=>serverEditor(s,app.group,1)]];
+  if(s.protocol==="ssh")items.push(["external","隧道",()=>serverEditor(s,app.group,2)]);
+  items.push(["network","设置 VLESS",()=>assignNodes([s])],null,["trash","删除连接",()=>removeServer(s)]);
+  menu(e,items);
 }
 function serverIcon(s){return s.protocol==="ssh"?icon("terminal","ssh"):icon("rdp","rdp");}
 function matches(s,path){return !app.filter||[s.name,s.host,s.username,path].some(v=>v?.toLowerCase().includes(app.filter));}
@@ -203,14 +244,14 @@ function renderTree(){
       item.setAttribute("aria-expanded",String(!closed));
       item.append(icon(closed?"right":"down","chevron"),icon("folder","folder"),el("span","",g.name),el("span","count",counts.get(g.id)||0));
       item.oncontextmenu=e=>menu(e,[["plus","新建连接",()=>serverEditor({},g.id)],["folderPlus","新建子分组",()=>groupEditor({},g.id)],
-        ["edit","编辑分组",()=>groupEditor(g)],null,["trash","删除空分组",()=>removeGroup(g)]]);
+        ["edit","编辑分组",()=>groupEditor(g)],["network","为此分组设置 VLESS",()=>assignNodes(groupRows(g.id))],null,["trash","删除分组",()=>removeGroup(g)]]);
       append(item,level);if(!closed)walk(g.id,level+1);
     }
     for(const server of servers.get(id)||[]){
       const selected=app.tabs.get(app.active)?.server.id===server.id;
       const item=btn("",()=>connect(server),"item"+(selected?" selected":""));
       item.append(serverIcon(server),el("span","truncate",server.name));
-      item.title=server.name+"\n"+server.username+"@"+server.host+":"+server.port;
+      item.title=server.name+"\n"+server.username+"@"+endpoint(server)+"\n"+connectionSummary(server);
       item.oncontextmenu=e=>serverMenu(e,server);append(item,level+1);
     }
   }
@@ -218,16 +259,43 @@ function renderTree(){
   all.append(el("span","count",s.servers.length));append(all,0);walk(null,0);
   tree.replaceChildren(content);
 }
-function homeRows(){
-  const path=names(),included=new Set([app.group]);
-  if(app.group)for(let n=0;n<=app.state.groups.length;n++){
+function groupRows(groupId){
+  const included=new Set([groupId]);
+  if(groupId)for(let n=0;n<=app.state.groups.length;n++){
     const size=included.size;
     for(const g of app.state.groups)if(included.has(g.parentId))included.add(g.id);
     if(size===included.size)break;
   }
-  return app.state.servers.filter(s=>(!app.group||included.has(s.groupId))&&matches(s,path(s.groupId)));
+  return app.state.servers.filter(s=>!groupId||included.has(s.groupId));
+}
+function homeRows(){
+  const path=names();
+  return groupRows(app.group).filter(s=>matches(s,path(s.groupId)));
+}
+const marked=new Set();
+let anchor=null;
+function updateSelection(){
+  for(const row of $("rows").children)row.classList.toggle("selected",marked.has(row.dataset.id));
+  $("batchRoute").replaceChildren(icon("network"),"批量代理"+(marked.size?" ("+marked.size+")":""));
+}
+function resetSelection(){
+  anchor=null;marked.clear();updateSelection();
+}
+function selectedServers(){return homeRows().filter(s=>marked.has(s.id));}
+function markRow(s,list,e){
+  const toggle=e.ctrlKey||e.metaKey;
+  if(!toggle)marked.clear();
+  if(e.shiftKey&&anchor!==null){
+    const i=list.indexOf(s),j=list.indexOf(anchor);
+    for(const row of list.slice(Math.min(i,j),Math.max(i,j)+1))marked.add(row.id);
+  }else{
+    if(toggle&&marked.has(s.id))marked.delete(s.id);else marked.add(s.id);
+    anchor=s;
+  }
+  updateSelection();
 }
 function renderHome(){
+  resetSelection();
   const list=homeRows(),group=names(),body=$("rows"),empty=$("empty");
   $("heading").textContent=group(app.group)||"全部连接";
   const count=list.filter(s=>s.protocol==="ssh").length;
@@ -241,12 +309,19 @@ function renderHome(){
   for(const s of list){
     const row=el("tr"),open=btn("连接",()=>connect(s),"plain"),edit=hint(btn("",()=>serverEditor(s),"icon","edit"),"编辑连接");
     const cell=(text,glyph)=>hint(el("td","",glyph,text),String(text));
-    row.append(cell(s.name,serverIcon(s)),cell(s.host),cell(s.port),cell(s.username),cell(group(s.groupId)||"未分组"),el("td","",open,edit));
-    row.tabIndex=0;
-    row.ondblclick=guard(e=>{if(!e.target.closest("button"))return connect(s);});
+    row.append(cell(s.name,serverIcon(s)),cell(s.host),cell(s.port),cell(s.username),cell(connectionSummary(s)),cell(group(s.groupId)||"未分组"),el("td","",open,edit));
+    row.tabIndex=0;row.dataset.id=s.id;
+    row.ondblclick=guard(e=>{if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.target.closest("button"))return connect(s);});
     row.onkeydown=guard(e=>{if(e.key==="Enter"&&e.target===row)return connect(s);});
-    row.onclick=()=>{body.querySelector(".selected")?.classList.remove("selected");row.classList.add("selected");};
-    row.oncontextmenu=e=>serverMenu(e,s);
+    row.onclick=e=>{if(!e.target.closest("button"))markRow(s,list,e);};
+    row.oncontextmenu=e=>{
+      if(!marked.has(s.id))markRow(s,list,{});
+      if(marked.size===1)return serverMenu(e,s);
+      const selected=selectedServers();
+      menu(e,[["external","打开选中的 "+selected.length+" 条连接",()=>openSelection(selected)],
+        ["network","为选中的 "+selected.length+" 条连接设置 VLESS",()=>assignNodes(selected)],null,
+        ["trash","删除选中的 "+selected.length+" 条连接",()=>removeServer(selected)]]);
+    };
     body.append(row);
   }
 }

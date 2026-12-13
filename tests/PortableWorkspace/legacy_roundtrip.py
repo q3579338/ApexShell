@@ -42,6 +42,12 @@ if (args[0] == "create")
         ws.Servers.Add(server);
         cred.Save(server, "fixture-" + server.Id);
     }
+    const string sample = "vless://demo-legacy@127.0.0.1:32001?type=tcp&security=none";
+    var route = new RouteSettings(RouteKind.Vless, "127.0.0.1", 32001,
+        ProtectedNode: Convert.ToBase64String(vault.Protect(System.Text.Encoding.UTF8.GetBytes(sample), "vless-node")));
+    var node = new SavedVlessNode("演示节点", route);
+    ws.ApplyVlessNode(new HashSet<Guid>{ws.Servers[0].Id, ws.Servers[40].Id}, node);
+    ws.Servers[0] = ws.Servers[0] with { Forwards = [new(false, 42001, "127.0.0.1", 1234)] };
     new WorkspaceStore(directory, vault).Save(ws);
     File.WriteAllBytes(Path.Combine(directory, "window.apx"),
         vault.Protect(JsonSerializer.SerializeToUtf8Bytes(new { Width = 995 }), "window.apx"));
@@ -60,12 +66,23 @@ if (workspace.Servers.Count != 57 || workspace.Groups.Count != 2 ||
     workspace.Servers.Any(s => s.GroupId != workspace.Groups[1].Id || saved.Read(s) != "fixture-" + s.Id) ||
     !workspace.Servers.Any(s => s.Name == "新版本修改"))
     throw new InvalidDataException("Legacy profile round trip failed");
+var savedNode = workspace.VlessNodes.Single();
+var savedLink = System.Text.Encoding.UTF8.GetString(opened.Unprotect(
+    Convert.FromBase64String(savedNode.Route.ProtectedNode!), "vless-node"));
+if (workspace.VlessUsage(savedNode) != 4 || savedNode.Name != "共享节点" ||
+    !savedLink.StartsWith("vless://demo-legacy@127.0.0.1:32001?", StringComparison.Ordinal) ||
+    !savedLink.Contains("security=tls") || !savedLink.Contains("type=ws") ||
+    workspace.Servers[0].Forwards?.Single() != new PortMapping(false, 42001, "127.0.0.1", 1234) ||
+    workspace.Servers[1].Forwards?.Single() != new PortMapping(true, 42002, "localhost", 2345) ||
+    workspace.Servers[2].Route?.JumpId != workspace.Servers[3].Id ||
+    !new[]{0, 1, 40, 41}.All(i => workspace.Servers[i].Route == savedNode.Route))
+    throw new InvalidDataException("Node, jump or tunnel mismatch");
 JsonElement Slot(string name) => JsonSerializer.Deserialize<JsonElement>(opened.Unprotect(
     File.ReadAllBytes(Path.Combine(target, name)), name));
 if (Slot("window.apx").GetProperty("Width").GetInt32() != 995 ||
     Slot("command-library.apx").GetProperty("Items")[0].GetProperty("Text").GetString() != "date")
     throw new InvalidDataException("Legacy optional slot mismatch");
-Console.WriteLine("PASS v0.8.0 -> 1.0 -> v0.8.0: 40 SSH, 17 RDP, 57 synthetic passwords, two nested groups, dimensions, settings and a new command");
+Console.WriteLine("PASS v0.8.0 -> 1.0 -> v0.8.0: 40 SSH, 17 RDP, 57 synthetic passwords, two nested groups, dimensions, settings, command, encrypted shared VLESS node, jump host and two tunnels");
 '''
 
 
@@ -91,7 +108,7 @@ def run(command):
                 proc.stdin.write(json.dumps(dict(id=1, method=method, args=fields)) + "\n")
                 proc.stdin.flush()
                 line = proc.stdout.readline()
-                assert "fixture-" not in line
+                assert "fixture-" not in line and "demo-legacy" not in line
                 reply = json.loads(line)
                 assert "result" in reply, reply.get("error")
                 return reply["result"]
@@ -99,7 +116,20 @@ def run(command):
             assert preview["summary"]["servers"] == 57 and preview["protected"]
             state = call("workspace.restore", **args, digest=preview["digest"], masterPassword="example-workspace")
             assert len(state["servers"]) == 57 and all(s["hasPassword"] for s in state["servers"])
-            call("server.save", id=state["servers"][0]["id"], name="新版本修改")
+            servers = state["servers"]
+            node, = state["nodes"]
+            assert node["usage"] == 2 and servers[0]["network"]["nodeId"] == node["id"]
+            assert servers[0]["forwards"][0]["port"] == 42001
+            details = call("node.details", id=node["id"])
+            assert details["options"]["type"] == "tcp"
+            state = call("node.save", id=node["id"], name="共享节点",
+                         details=dict(host="127.0.0.1", port=32001, userId="",
+                                      options=dict(type="ws", security="tls", sni="example.invalid")))
+            call("node.apply", id=state["nodes"][0]["id"], serverIds=[servers[n]["id"] for n in (1, 41)])
+            call("server.save", id=servers[0]["id"], name="新版本修改")
+            call("server.save", id=servers[1]["id"],
+                 forwards=[dict(remote=True, port=42002, destination="localhost", destinationPort=2345)])
+            call("server.save", id=servers[2]["id"], network=dict(kind="jump", jumpId=servers[3]["id"]))
             call("command.save", name="时间", text="date", groupId="personal")
             call("workspace.export", path=str(root / "returned.apexbak"), password=args["password"])
             proc.stdin.close()

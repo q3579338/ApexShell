@@ -47,7 +47,7 @@ function activate(id){
 function tabDetails(){
   const t=currentTab(),live=t?.stage==="connected";
   $("retry").hidden=t?.stage!=="closed";$("interrupt").disabled=!live;
-  if(!app.transfer)status(t?tabStatus[t.stage]+"　"+t.server.username+"@"+t.server.host+":"+t.server.port:"工作区　"+app.state.name);
+  if(!app.transfer)status(t?tabStatus[t.stage]+"　"+t.server.username+"@"+endpoint(t.server)+"　"+t.summary:"工作区　"+app.state.name);
   drawMonitor();
   if(t)renderFiles();
 }
@@ -64,25 +64,54 @@ function send(t,text){
 function verifiedServer(server){
   const saved=app.state.servers.find(item=>item.id===server.id);
   if(!saved)throw new Error("此连接已删除。");
-  if(["host","port","username","protocol","authentication","managedKeyId","requiresProxy","route"].some(k=>saved[k]!==server[k]))
+  if(["host","port","username","protocol","authentication","managedKeyId","requiresProxy","route","version"].some(k=>saved[k]!==server[k]))
     throw new Error("连接目标或登录方式已更改，请从连接列表重新打开。");
   return saved;
 }
-async function connect(server,replaceId){
+function batchPrompt(batch){
+  return batch?{valid:()=>!batch.cancelled,cancelText:"取消本批",onCancel:()=>batch.cancelled=true}:{};
+}
+async function openSelection(servers){
+  if(app.batchOpening)throw new Error("已有一批连接正在打开。");
+  const rows=servers.map(verifiedServer),ssh=rows.filter(s=>s.protocol==="ssh"),rdp=rows.filter(s=>s.protocol==="rdp");
+  const summary=rows.map(s=>s.name+"　"+endpoint(s)+"　"+connectionSummary(s)).join("\n");
+  if(!await modal("打开 "+rows.length+" 条连接",[paragraph(summary,""),
+    paragraph("最多同时连接 4 个 SSH 会话。取消本批会停止后续登录，已连接的会话保持在线。"+(rdp.length?"远程桌面会逐个确认，在外部客户端登录。":""))],"打开",()=>true,{wide:true}))return;
+  const batch=app.batchOpening={cancelled:false};
+  const stop=$("stopOpening");
+  let index=0,done=0;
+  const progress=()=>{stop.textContent="停止排队 ("+done+"/"+rows.length+")";};
+  const errors=[];
+  async function worker(list){
+    while(index<list.length&&!batch.cancelled){
+      const s=list[index++];
+      try{await connect(s,null,batch);}catch(error){if(!batch.cancelled)errors.push(s.name+" · "+error.message);}
+      done++;progress();
+    }
+  }
+  progress();stop.hidden=false;
+  try{
+    await Promise.all(Array.from({length:Math.min(4,ssh.length)},()=>worker(ssh)));
+    index=0;
+    await worker(rdp);
+  }finally{
+    app.batchOpening=null;stop.hidden=true;
+  }
+  if(errors.length)await modal("部分连接未打开",[paragraph(errors.join("\n"),"")],"关闭",()=>true,{only:true});
+  else if(batch.cancelled)notify("已停止排队，已打开的会话保持连接。");
+}
+async function connect(server,replaceId,batch){
   if(!server)return;
   server=verifiedServer(server);
-  if(server.requiresProxy||server.route!=="direct")throw new Error("暂不支持此连接的网络路径，未改为直连。");
-  if(server.protocol==="rdp"){
-    if(await ask("打开远程桌面",server.name+"　"+server.host+":"+server.port+"\n将交给本机的 .rdp 客户端打开，需要在客户端中验证身份。","打开"))
-      await api("app.rdp",{serverId:verifiedServer(server).id,name:server.name});
-    return;
-  }
+  let via=await routeLogin(server,batch);
+  if(!via||batch?.cancelled)return;
+  if(server.protocol==="rdp")return launchDesktop(server,batch);
   let secretText;
   if(!server.hasPassword&&server.authentication==="password"){
     const pwd=secret();
     secretText=await modal("SSH 登录",[paragraph(server.username+"@"+server.host+":"+server.port,""),
-      label("登录密码",pwd),paragraph("本次输入只用于当前会话。需要保存时可编辑连接。")],"连接",()=>pwd.value);
-    if(secretText===null)return;
+      label("登录密码",pwd),paragraph("本次输入只用于当前会话。需要保存时可编辑连接。")],"连接",()=>pwd.value,batchPrompt(batch));
+    if(secretText===null||batch?.cancelled)return;
   }
   if(replaceId)await closeTab(replaceId);
   server=verifiedServer(server);
@@ -91,7 +120,7 @@ async function connect(server,replaceId){
     macOptionIsMeta:true,theme:{background:"#0e1011",foreground:"#9aadbf",cursor:"#b3c5c5",selectionBackground:"#204365",
       black:"#002831",red:"#ef5356",green:"#75bd54",yellow:"#bb9224",blue:"#53a7f8",cyan:"#41b9c0",magenta:"#df65eb",white:"#dedede"}});
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);
-  const t={id,server,pane,term,fit,stage:"pending",dir:null,listed:null,snapshot:null};
+  const t={id,server,batch,summary:connectionSummary(server),pane,term,fit,stage:"pending",dir:null,listed:null,snapshot:null};
   app.tabs.set(id,t);$("panes").append(pane);
   term.open(pane);
   term.parser.registerOscHandler(52,()=>true);
@@ -115,8 +144,8 @@ async function connect(server,replaceId){
   activate(id);
   term.writeln("正在连接 "+server.host+"…");
   try{
-    const opening=api("session.open",{...dimensions(t),serverId:server.id,secret:secretText});
-    secretText=undefined;
+    const opening=api("session.open",{...dimensions(t),serverId:server.id,expectedVersion:server.version,secret:secretText,...via});
+    secretText=via=undefined;
     await opening;
     if(!app.tabs.has(id)||t.stage!=="pending")return;
     t.stage="connected";
@@ -124,7 +153,12 @@ async function connect(server,replaceId){
     if(t.stage!=="connected")return;
     renderTabs();
     if(currentTab()===t){tabDetails();pollMonitor();if(!$("modal").open)term.focus();}
-  }catch(e){if(app.tabs.has(id))ended(t,e.message);}
+  }catch(e){
+    if(app.tabs.has(id)){
+      ended(t,e.message);
+      if(batch)throw e;
+    }
+  }finally{t.batch=null;}
 }
 function ended(t,error){
   if(t.stage==="closed")return;
@@ -173,13 +207,13 @@ async function onBridge(message){
       changed?paragraph("旧指纹"):null,changed?el("code","",message.previousFingerprint):null,
       paragraph("本次连接的指纹"),el("code","",message.fingerprint),
       paragraph(changed?"请先从可信渠道核对新指纹。无法确认时请取消连接。":"请与服务器控制台显示的指纹核对，确认一致后再接受。")
-    ],"接受并保存",mode=>mode==="alt"?"once":"save",{alternative:"只接受本次",safe:true,valid:()=>t.stage==="pending"});
+    ],"接受并保存",mode=>mode==="alt"?"once":"save",{...batchPrompt(t.batch),alternative:"只接受本次",safe:true,valid:()=>t.stage==="pending"&&!t.batch?.cancelled});
     if(t.stage==="pending")await api("session.trust",{sessionId,requestId:message.requestId,decision:result||"cancel"});
   }
 }
 function drawMonitor(){
   const view=$("monitor"),t=currentTab();
-  view.hidden=t?.stage!=="connected";view.replaceChildren();
+  view.hidden=t?.stage!=="connected"||!t.server.enableExecChannel;view.replaceChildren();
   if(view.hidden)return;
   const s=t.snapshot;
   view.append(el("h2","truncate","系统信息 · "+t.server.name));
@@ -202,11 +236,11 @@ function drawMonitor(){
 }
 async function pollMonitor(){
   const t=currentTab();
-  if(document.hidden||t?.stage!=="connected"||t.sampling||t.monitorError)return;
+  if(document.hidden||t?.stage!=="connected"||!t.server.enableExecChannel||t.sampling||Date.now()<t.retryAfter)return;
   t.sampling=true;
   try{
     const sample=await api("session.monitor",{sessionId:t.id});
-    t.previous=t.snapshot;t.snapshot=sample;
-  }catch(e){t.monitorError=e.message;}
+    t.previous=t.snapshot;t.snapshot=sample;t.monitorError=null;t.retryAfter=0;
+  }catch(e){t.monitorError=e.message;t.snapshot=null;t.retryAfter=Date.now()+15000;}
   finally{t.sampling=false;if(currentTab()===t)drawMonitor();}
 }

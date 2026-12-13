@@ -116,7 +116,7 @@ internal sealed partial class SessionHost
             try
             {
                 // This connection must match the live terminal, including a key trusted only once.
-                tab.Files ??= await tab.Transport.OpenSftpAsync(tab.Server, tab.Secret, ct, terminal: terminal);
+                tab.Files ??= await tab.Transport.OpenSftpAsync(tab.Server, tab.Secret, ct, route: tab.Route, terminal: terminal);
                 return await action(tab.Files, ct);
             }
             catch (RemoteFileExistsException) { throw; }

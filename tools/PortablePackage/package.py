@@ -7,7 +7,6 @@ import json
 import plistlib
 import re
 import stat
-import struct
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -15,7 +14,8 @@ from pathlib import Path, PurePosixPath
 from PIL import Image
 
 from electron import OUT, ROOT, TARGETS, VERSION, archives, digest
-from formats import EXEC, Entry, directory_tree, require, verify_deb, verify_zip, write_deb, write_zip
+from formats import EXEC, Entry, check_native, directory_tree, require, verify_deb, verify_zip, write_deb, write_zip
+from xray import payload as xray_payload
 
 
 HERE = Path(__file__).resolve().parent
@@ -59,18 +59,6 @@ def icon(format_name):
     return Entry(buffer.getvalue())
 
 
-def check_native(data, rid, label):
-    os_name, cpu = rid.split("-")
-    require(len(data) >= 32, f"Truncated native binary at {label}")
-    if os_name == "osx":
-        expected = {"x64": 0x01000007, "arm64": 0x0100000C}[cpu]
-        valid = data[:4] == b"\xcf\xfa\xed\xfe" and struct.unpack_from("<I", data, 4)[0] == expected
-    else:
-        expected = {"x64": 62, "arm64": 183}[cpu]
-        valid = data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == expected
-    require(valid, f"Expected {rid} native binary at {label}")
-
-
 def published_files(folder):
     # Reject links, test fixtures and unrecognized files before reading any payload.
     directory = PUBLISH / folder
@@ -108,13 +96,14 @@ def app_inputs():
             and manifest["main"] == "main.cjs", "Invalid desktop manifest")
     version = manifest["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version), "Invalid version")
-    require({"main.cjs", "bridge.cjs", "preload.cjs", "index.html", "icon.png"} <= files.keys()
+    require({"main.cjs", "bridge.cjs", "preload.cjs", "index.html", "icon.png", "app.js", "interface.js",
+             "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css"} <= files.keys()
             and any(name.startswith("licenses/") for name in files)
             and any(name.startswith("vendor/") for name in files), "Incomplete desktop payload")
     return files, version
 
 
-def bridge_inputs(rid):
+def bridge_inputs(rid, version):
     files = published_files(rid)
     extension = ".dylib" if rid.startswith("osx-") else ".so"
     require({BRIDGE, BRIDGE + ".dll", BRIDGE + ".runtimeconfig.json", "libcoreclr" + extension,
@@ -122,6 +111,7 @@ def bridge_inputs(rid):
             f"Incomplete self-contained release for {rid}")
     deps = json.loads(files[BRIDGE + ".deps.json"].data)
     require(deps["runtimeTarget"]["name"].endswith("/" + rid), f"Bridge RID mismatch for {rid}")
+    require(f"{BRIDGE}/{version}" in deps["libraries"], f"Bridge version mismatch for {rid}")
     return files
 
 
@@ -197,7 +187,8 @@ def electron_tree(source, rid, version):
                           b"\nAppArmor template adapted from electron-builder\n" +
                           asset("electron-builder.LICENSE") +
                           b"\n\nSee also /opt/apexshell/LICENSE, /opt/apexshell/LICENSES.chromium.html\n"
-                          b"and /opt/apexshell/resources/app/licenses/.\n")
+                          b"/opt/apexshell/resources/app/licenses/ and /opt/apexshell/resources/licenses/.\n"
+                          b"Xray-core (MPL 2.0): see LICENSE.Xray.txt and SOURCE.Xray.txt in resources/licenses/.\n")
         files["usr/share/doc/apexshell/copyright"] = Entry(copyright_text)
         files[LINUX + "/resources/apexshell.apparmor"] = Entry(asset("apexshell.apparmor"))
     return files
@@ -227,12 +218,17 @@ Description: ApexShell SSH and SFTP desktop client
 
 def package(rid, source, app, version, output, verify_only):
     mac = rid.startswith("osx-")
-    bridge = bridge_inputs(rid)
+    xray = xray_payload(rid)
+    bridge = bridge_inputs(rid, version)
     files = electron_tree(source, rid, version)
     resources = MAC + "/Resources" if mac else LINUX + "/resources"
     for subdir, payload in (("app", app), ("bridge", bridge)):
         for name, entry in payload.items():
             files[f"{resources}/{subdir}/{name}"] = entry
+    for name, entry in xray.items():
+        path = f"{resources}/{name}"
+        require(path not in files, f"Duplicate Xray entry {path}")
+        files[path] = entry
     files[f"{resources}/licenses/ApexShell-LICENSE"] = Entry((ROOT / "LICENSE").read_bytes())
     tree = directory_tree(files)
     suffix = ".app.zip" if mac else ".deb"
@@ -263,10 +259,13 @@ def main():
         hashes = "".join(package(rid, source, app, version, output, args.verify_only)
                          for rid, source in sources.items())
         sums = output / "SHA256SUMS"
+        versioned = output / ("SHA256SUMS-" + version)
         if args.verify_only:
             require(sums.read_bytes() == hashes.encode(), "SHA256SUMS mismatch")
+            require(versioned.read_bytes() == hashes.encode(), "Versioned checksums mismatch")
         else:
             sums.write_bytes(hashes.encode())
+            versioned.write_bytes(hashes.encode())
             DIST.mkdir(exist_ok=True)
             for path in sorted(output.iterdir()):
                 path.replace(DIST / path.name)

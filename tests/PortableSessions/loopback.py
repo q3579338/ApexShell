@@ -18,9 +18,9 @@ import asyncssh
 
 
 class Wire:
-    def __init__(self, process, password):
+    def __init__(self, process, password, *other_secrets):
         self.process = process
-        self.password = password.encode()
+        self.secrets = [value.encode() for value in (password, *other_secrets)]
         self.pending = []
         self.ticket = 0
 
@@ -37,7 +37,7 @@ class Wire:
                     if all(message.get(key) == value for key, value in selector.items()):
                         return self.pending.pop(i)
                 line = await self.process.stdout.readline()
-                assert line and self.password not in line, 'bridge closed or echoed a credential'
+                assert line and not any(value in line for value in self.secrets), 'bridge closed or echoed a credential'
                 self.pending.append(json.loads(line))
 
     async def reply(self, ticket, fail=False):
