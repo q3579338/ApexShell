@@ -153,13 +153,16 @@ public partial class MainWindow : Window
         int connections = markedNodes.Count(n => n.Server != null && !n.IsDeleted);
         MenuConnect.Header = connections > 1 ? Ui.F($"打开选中的 {connections} 条连接") : Ui.T("打开连接");
         MenuConnect.IsEnabled = connections > 0 && !openingMarked && !importing;
+        MenuWorkspaceDesktop.Visibility = current is { IsDeleted: false, Server.Protocol: ProtocolKind.Rdp } &&
+            credentials is PortableCredentials ? Visibility.Visible : Visibility.Collapsed;
+        MenuWorkspaceDesktop.IsEnabled = MenuConnect.IsEnabled && MenuWorkspaceDesktop.Visibility == Visibility.Visible;
         int ssh = markedNodes.Count(n => !n.IsDeleted && n.Server?.Protocol == ProtocolKind.Ssh);
         MenuVless.IsEnabled = ssh > 0 && !importing && !openingMarked;
         MenuVless.Header = ssh > 1 ? Ui.F($"为 {ssh} 条 SSH 连接设置 VLESS…") : Ui.T("设置 VLESS 节点…");
         MenuEdit.IsEnabled = current is not null && !removed && !importing;
         MenuRemove.IsEnabled = !importing && markedNodes.Any(n => !n.IsDeleted);
         int activeCount = markedNodes.Count(n => !n.IsDeleted);
-        MenuRemove.Header = activeCount > 1 ? Ui.F($"移除选中的 {activeCount} 项…") : Ui.T("移除…");
+        MenuRemove.Header = activeCount > 1 ? Ui.F($"删除选中的 {activeCount} 项…") : Ui.T("删除…");
         MenuRestore.Visibility = removed ? Visibility.Visible : Visibility.Collapsed;
         MenuRestore.IsEnabled = !importing;
     }
@@ -463,7 +466,7 @@ public partial class MainWindow : Window
                 string.Equals(previous.KeyPath, updated.KeyPath, StringComparison.OrdinalIgnoreCase)))) return;
         try { credentials.Forget(previous); }
         catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
-        { ShowError(Ui.T("旧连接凭据未移除"), error); }
+        { ShowError(Ui.T("旧连接凭据未删除"), error); }
     }
 
     private void NewGroupClicked(object sender, RoutedEventArgs e)
@@ -516,21 +519,21 @@ public partial class MainWindow : Window
         int groups = next.DeletedGroups.Count - original.DeletedGroups.Count;
         if (servers.Length == 0 && groups == 0) return;
         var standalone = servers.Where(s => s.GroupId is not Guid parent || !next.SameRemoval(s.Id, parent)).ToArray();
-        var title = selected.Length == 1 ? Ui.F($"移除「{selected[0].Name}」") : Ui.F($"移除选中的 {selected.Length} 项");
+        var title = selected.Length == 1 ? Ui.F($"删除「{selected[0].Name}」") : Ui.F($"删除选中的 {selected.Length} 项");
         var counts = new List<string>();
         if (servers.Length > 0) counts.Add(Ui.F($"{servers.Length} 条连接"));
         if (groups > 0) counts.Add(Ui.F($"{groups} 个分组"));
-        var message = Ui.F($"将移除{string.Join(Ui.T("和"), counts)}，30 天内可以在“显示已删除”中恢复。");
-        if (groups > 0) message += Ui.T("\n子分组和连接会随文件夹一起移除，恢复时保留原有层级。");
-        if (servers.Length > standalone.Length) message += Ui.T("\n随文件夹移除的连接在回收站期间保留已保存的登录凭据。");
-        if (standalone.Length > 0) message += Ui.F($"\n单独移除的 {standalone.Length} 条连接将清除已保存的登录凭据。");
+        var message = Ui.F($"将删除{string.Join(Ui.T("和"), counts)}，30 天内可以在“显示已删除”中恢复。");
+        if (groups > 0) message += Ui.T("\n子分组和连接会随文件夹一起删除，恢复时保留原有层级。");
+        if (servers.Length > standalone.Length) message += Ui.T("\n随文件夹删除的连接在回收站期间保留已保存的登录凭据。");
+        if (standalone.Length > 0) message += Ui.F($"\n单独删除的 {standalone.Length} 条连接将清除已保存的登录凭据。");
         if (!confirm(message, title)) return;
         if (!ReferenceEquals(workspace, original))
         {
             ManagerStatus.Text = Ui.T("连接已在其他窗口更改，请重新选择。");
             return;
         }
-        if (!Commit(next, Ui.F($"已移除{string.Join(Ui.T("和"), counts)}。"))) return;
+        if (!Commit(next, Ui.F($"已删除{string.Join(Ui.T("和"), counts)}。"))) return;
         int failed = 0;
         foreach (var server in standalone)
         {
@@ -768,10 +771,20 @@ public partial class MainWindow : Window
         finally { openingMarked = false; UpdateActions(); }
     }
 
+    internal Action<ServerProfile, string> OpenSystemDesktop { get; set; } = RemoteDesktop.Open;
+    internal Func<ServerProfile, string, bool> OpenWorkspaceDesktop { get; set; } = WorkspaceDesktop.TryOpen;
+
+    private async void WorkspaceDesktopClicked(object sender, RoutedEventArgs e)
+    {
+        if (openingMarked || importing || Selected is not { IsDeleted: false, Server: { Protocol: ProtocolKind.Rdp } server }) return;
+        await OpenServerCoreAsync(server, null, useWorkspacePassword: true);
+    }
+
     internal Task OpenServerAsync(ServerProfile? server) =>
         OpenServerCoreAsync(server, SessionTabs.SelectedItem as SessionTab);
 
-    private async Task OpenServerCoreAsync(ServerProfile? server, SessionTab? prior, Action<SessionTab>? added = null)
+    private async Task OpenServerCoreAsync(ServerProfile? server, SessionTab? prior, Action<SessionTab>? added = null,
+        bool useWorkspacePassword = false)
     {
         if (server is null) return;
         try
@@ -779,18 +792,29 @@ public partial class MainWindow : Window
             server = EnsurePrivateKey(DialogOwner, server);
             if (server is null) return;
             server.ValidateForConnection();
+            string? password = null;
+            if (useWorkspacePassword)
+            {
+                if (server.Protocol != ProtocolKind.Rdp || credentials is not PortableCredentials vault) return;
+                password = vault.Read(server);
+                if (string.IsNullOrEmpty(password))
+                {
+                    ManagerStatus.Text = AppStatus.Text = Ui.T("请在连接设置中填写并保存远程桌面密码。");
+                    EditServer(server);
+                    return;
+                }
+            }
             if (manager is not null && CloseOnConnect.IsChecked == true) manager.Close();
             if (server.Protocol == ProtocolKind.Rdp)
             {
-                var password = (credentials as PortableCredentials)?.Read(server);
-                if (string.IsNullOrEmpty(password))
-                    RemoteDesktop.Open(server, store.DirectoryPath);
-                else if (!WorkspaceDesktop.TryOpen(server, password))
+                if (password == null)
+                    OpenSystemDesktop(server, store.DirectoryPath);
+                else if (!OpenWorkspaceDesktop(server, password))
                 {
                     if (Dialogs.ConfirmChoice(DialogOwner,
                         Ui.T("无法启动 Windows 远程桌面控件。是否改用系统客户端？本次不会传入工作区密码。"),
                         Ui.T("远程桌面"), MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                    RemoteDesktop.Open(server, store.DirectoryPath);
+                    OpenSystemDesktop(server, store.DirectoryPath);
                 }
                 RecordVisit(server);
                 AppStatus.Text = Ui.F($"已打开 Windows 远程桌面 · {server.Name}");

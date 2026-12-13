@@ -119,6 +119,9 @@ internal static partial class Program
             int prompts = 0;
             bool Confirm(string message, string title)
             {
+                if (window.MenuRemove.Header?.ToString() != "删除…" || !title.StartsWith("删除") ||
+                    !message.Contains("将删除") || message.Contains("移除"))
+                    throw new Exception("Connection manager delete wording is inconsistent.");
                 if (!message.Contains("3 个分组") || !message.Contains("2 条连接") || !message.Contains("30 天"))
                     throw new Exception($"Incorrect folder removal scope: {title} / {message}");
                 return ++prompts == 2;

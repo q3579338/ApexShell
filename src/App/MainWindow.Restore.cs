@@ -197,11 +197,11 @@ public partial class MainWindow
             var skipped = scene.Windows.Sum(w => w.Tabs.Length) - count;
             if (count == 0)
             {
-                ShowWorkStatus(Ui.T("现场中的连接已移除或登录地址已更改，没有可恢复的 SSH 标签。"));
+                ShowWorkStatus(Ui.T("现场中的连接已删除或登录地址已更改，没有可恢复的 SSH 标签。"));
                 return;
             }
             var message = Ui.F($"保存时间 {scene.SavedAt.ToLocalTime():g}\n将恢复 {windows.Length} 个工作台窗口，并重新连接 {count} 个 SSH 标签。");
-            if (skipped != 0) message += "\n" + Ui.F($"跳过 {skipped} 个已移除或登录地址已更改的标签。");
+            if (skipped != 0) message += "\n" + Ui.F($"跳过 {skipped} 个已删除或登录地址已更改的标签。");
             message += "\n\n" + Ui.T("当前会话会保留。恢复会新建 SSH 连接，不会重放命令或恢复远端进程。继续吗？");
             if (Dialogs.ConfirmChoice(DialogOwner, message, Ui.T("恢复工作现场")) != MessageBoxResult.Yes || exiting || importing) return;
 

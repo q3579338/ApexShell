@@ -104,7 +104,7 @@
                         Content="{loc:Tr Text='清除已保存的密码'}"/>
               <TextBlock x:Name="DesktopInfo" Grid.Row="4" Grid.ColumnSpan="3" TextWrapping="Wrap" Margin="0,4,0,0" Text="{loc:Tr Text='登录凭据由 Windows 远程桌面管理。'}"/>
               <TextBlock x:Name="RdpPasswordInfo" Grid.Row="4" Grid.ColumnSpan="3" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
-                         FontSize="12" Foreground="#545454" Text="{loc:Tr Text='密码会加密保存在工作区。未设主密码时，拿到完整工作区的人也能使用此密码。'}"/>
+                         FontSize="12" Foreground="#545454" Text="{loc:Tr Text='双击使用 Windows 客户端。右键选“用工作区密码连接”可自动登录。未设主密码时，持有工作区的人也能使用保存的密码。'}"/>
             </Grid>
           </GroupBox>
           <GroupBox x:Name="RdpDisplayPanel" Header="{loc:Tr Text='显示'}" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="365">

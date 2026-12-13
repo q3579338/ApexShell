@@ -50,6 +50,51 @@ internal static partial class Program
         if (profile.Protocol != ProtocolKind.Rdp || profile.Username != user || profile.Port != 3395 ||
             credentials.Read(profile) != first || JsonSerializer.Serialize(profile).Contains(first))
             throw new Exception("New RDP profile did not store its password separately.");
+        int native = 0, embedded = 0;
+        var systemLauncher = owner.OpenSystemDesktop;
+        var workspaceLauncher = owner.OpenWorkspaceDesktop;
+        try
+        {
+            owner.OpenSystemDesktop = (target, folder) =>
+            {
+                if (target != profile || folder != store.DirectoryPath) throw new Exception("Wrong native desktop target.");
+                native++;
+            };
+            owner.OpenWorkspaceDesktop = (target, password) =>
+            {
+                if (target != profile || password != first) throw new Exception("Wrong workspace target.");
+                embedded++;
+                return true;
+            };
+            await owner.OpenServerAsync(profile);
+            if (native != 1 || embedded != 0) throw new Exception("Saved profile did not default to Windows.");
+            var menu = owner.Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = owner.OwnedWindows.OfType<System.Windows.Window>().Single(w => w.IsVisible);
+                try
+                {
+                    dialog.UpdateLayout();
+                    var tree = owner.ServerTree;
+                    var node = tree.Items.Cast<ServerTreeNode>().Single(n => n.Server?.Id == profile.Id);
+                    owner.SelectRow((System.Windows.Controls.TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(node),
+                        System.Windows.Input.ModifierKeys.None);
+                    if (!owner.MenuWorkspaceDesktop.IsEnabled ||
+                        owner.MenuWorkspaceDesktop.Visibility != System.Windows.Visibility.Visible)
+                        throw new Exception("Missing explicit workspace desktop action.");
+                    owner.MenuWorkspaceDesktop.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Click(owner, "FolderManager");
+            await menu;
+            if (native != 1 || embedded != 1) throw new Exception("Explicit workspace action chose the wrong launcher.");
+            Console.WriteLine("PASS saved RDP defaults to native Windows, explicit workspace menu only uses embedded desktop.");
+        }
+        finally
+        {
+            owner.OpenSystemDesktop = systemLauncher;
+            owner.OpenWorkspaceDesktop = workspaceLauncher;
+        }
         foreach (var other in new[] { profile with { Id = Guid.NewGuid() }, profile with { Host = "other.invalid" },
             profile with { Port = 3396 }, profile with { Username = "another" }, profile with { Protocol = ProtocolKind.Ssh } })
             if (credentials.Read(other) != null) throw new Exception("RDP credential leaked across identities.");

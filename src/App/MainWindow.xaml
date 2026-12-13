@@ -279,7 +279,7 @@
                 <Path Width="17" Height="17" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round"
                       Data="M8 1H14V7H8Z M11 7V11 M4 15V11H18V15 M1 15H7V21H1Z M15 15H21V21H15Z"/>
               </Button>
-              <CheckBox x:Name="ShowDeleted" Margin="9,0,6,0" Foreground="{StaticResource WorkspaceTextBrush}" Content="{loc:Tr Text='显示已删除'}" VerticalAlignment="Center" Click="ManagerFilterChanged" ToolTip="{loc:Tr Text='显示本机已移除的连接和分组，可右键恢复'}"/>
+              <CheckBox x:Name="ShowDeleted" Margin="9,0,6,0" Foreground="{StaticResource WorkspaceTextBrush}" Content="{loc:Tr Text='显示已删除'}" VerticalAlignment="Center" Click="ManagerFilterChanged" ToolTip="{loc:Tr Text='显示本机已删除的连接和分组，可右键恢复'}"/>
               <ComboBox DockPanel.Dock="Right" Width="75" Height="28" MinHeight="24" VerticalAlignment="Center" SelectedIndex="0" x:Name="ProtocolFilter" Foreground="{StaticResource WorkspaceTextBrush}"
                         Padding="6,0" AutomationProperties.Name="{loc:Tr Text='连接类型'}" SelectionChanged="ManagerFilterChanged">
                 <ComboBoxItem Content="{loc:Tr Text='全部'}"/><ComboBoxItem Content="SSH"/><ComboBoxItem Content="RDP"/>
@@ -356,6 +356,8 @@
             <TreeView.ContextMenu>
               <ContextMenu Opened="TreeMenuOpened">
                 <MenuItem x:Name="MenuConnect" Header="{loc:Tr Text='打开连接'}" InputGestureText="Enter" Click="ConnectClicked"/>
+                <MenuItem x:Name="MenuWorkspaceDesktop" Header="{loc:Tr Text='用工作区密码连接'}"
+                          Visibility="Collapsed" Click="WorkspaceDesktopClicked"/>
                 <MenuItem x:Name="MenuEdit" Header="{loc:Tr Text='编辑'}" InputGestureText="F2" Click="EditClicked"/>
                 <Separator/>
                 <MenuItem x:Name="MenuVless" Header="{loc:Tr Text='设置 VLESS 节点…'}" Click="SetVlessClicked"/>
@@ -367,7 +369,7 @@
                 <MenuItem Header="{loc:Tr Text='新建连接'}" Click="NewServerClicked"/>
                 <MenuItem Header="{loc:Tr Text='新建分组'}" Click="NewGroupClicked"/>
                 <Separator/>
-                <MenuItem x:Name="MenuRemove" Header="{loc:Tr Text='移除…'}" InputGestureText="Delete" Click="RemoveClicked"/>
+                <MenuItem x:Name="MenuRemove" Header="{loc:Tr Text='删除…'}" InputGestureText="Delete" Click="RemoveClicked"/>
                 <MenuItem x:Name="MenuRestore" Header="{loc:Tr Text='恢复'}" Click="RestoreClicked"/>
                 <Separator/><MenuItem Header="{loc:Tr Text='导入中心…'}" Click="ImportClicked"/>
                 <MenuItem Header="{loc:Tr Text='导出配置…'}" Click="ExportBackupClicked"/>
