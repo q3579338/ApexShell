@@ -13,3 +13,9 @@
 | .NET Windows Desktop | 桌面运行时 | [.NET](https://github.com/dotnet/runtime) · [WPF](https://github.com/dotnet/wpf) |
 
 完整的依赖版本见 [npm 锁文件](package-lock.json)、[桌面项目锁文件](src/App/packages.lock.json) 和 [核心库锁文件](src/Core/packages.lock.json)。间接依赖包括 BouncyCastle.Cryptography 和 Microsoft.Extensions。重新分发编译产物时，请一并检查对应版本软件包中的许可证和第三方声明。
+
+## macOS 与 Linux 桌面预览版
+
+- [Electron](https://github.com/electron/electron) 的 MIT 许可及 Chromium 第三方声明随应用保留。构建使用官方 45.7.0 发行文件。
+- [electron-builder](https://github.com/electron-userland/electron-builder) 的 AppArmor 模板用于 Ubuntu 桌面包。[随附 MIT 许可](tools/PortablePackage/electron-builder.LICENSE)
+- [Microsoft .NET](https://github.com/dotnet/runtime) 运行时、依赖库、Bouncy Castle、SSH.NET、xterm.js 和 DejaVu 字体的许可位于应用资源目录的 `app/licenses/`。

@@ -1,0 +1,65 @@
+# ApexShell 跨平台预览版打包
+
+在仓库根目录运行，使用 Python 3.11 或更高版本与 Pillow。准备发布目录还需 Node.js、npm 和 .NET 10 SDK。已采用 Python 3.13.1 和 Pillow 12.3.0 验证归档流程。
+
+```powershell
+python -B tools/build-portable.py
+python -B tools/PortablePackage/electron.py
+python -B tools/PortablePackage/test_package.py -v
+python -B tools/PortablePackage/package.py
+python -B tools/PortablePackage/package.py --verify-only
+```
+
+`electron.py` 从 [Electron 45.7.0 官方发行页](https://github.com/electron/electron/releases/tag/v45.7.0) 获取四个预构建包及校验清单。脚本固定了清单的 SHA-256，按清单核验每个缓存文件。缓存位于 `artifacts/portable-package/cache/45.7.0/`，后续打包与校验离线运行。校验失败时先核对出错的文件，脚本不会用新下载覆盖已有的错误缓存。
+
+## 输入与输出
+
+先准备干净的发布目录。
+
+- `artifacts/portable-publish/app/` 包含 `package.json`、主进程、预加载脚本、界面、`icon.png`、`vendor/` 和 `licenses/`。依赖许可随桌面文件保留。
+- `artifacts/portable-publish/<rid>/` 包含 .NET 自包含发布的 `ApexShell.Bridge`、运行时与程序集。四个 RID 为 `osx-arm64`、`osx-x64`、`linux-arm64`、`linux-x64`。
+- 打包只读取指定发布目录、`LICENSE`、`src/App/Assets/workbench.ico` 和打包工具自带文件。禁止使用运行过的工作区作为发布目录。遇到链接、测试文件、未知文件或架构不符时停止。
+- 四包及 `SHA256SUMS` 放入 `artifacts/portable-package/dist/`。再次构建会替换该目录内同名输出。固定归档时间、排序、权限和压缩参数，重建时保持输入字节、Python、Pillow 和 zlib 版本相同。
+- 构建与 `--verify-only` 都逐项核验归档路径、字节和 Unix 模式。该验证不运行桌面应用、安装程序或签名工具。
+
+## macOS
+
+按 [Electron 手动打包规范](https://www.electronjs.org/docs/latest/tutorial/application-distribution) 保留 Framework 和链接，重命名应用、四个 Helper 与各自的可执行文件。请用 macOS 归档实用工具完整解压对应的 `.app.zip`，保留符号链接和执行权限。
+
+Electron 45.7.0 的应用清单声明最低 macOS 13.0。建议在 [微软支持 .NET 10 的 macOS 版本](https://learn.microsoft.com/en-us/dotnet/core/install/macos) 上运行，当前为 macOS 14 及以上。声明的系统版本不代表已通过对应系统的真机验证。
+
+预览版没有 Apple Developer ID 签名和公证，系统可能阻止打开。对自行构建且已核对来源的本地开发副本，可在 Mac 的解压目录运行 `/bin/sh ./sign-local.sh` 完成本地 ad-hoc 签名和校验。脚本仅对旁边的 `ApexShell.app` 操作，不修改系统安全策略。此步骤不能代替 [正式签名和公证](https://www.electronjs.org/docs/latest/tutorial/code-signing)。
+
+## Ubuntu 与 Debian
+
+Linux 包内的架构为 `amd64` 或 `arm64`，入口位于 `/opt/apexshell/apexshell`，另提供桌面菜单和 `/usr/bin/apexshell` 链接。用 `dpkg-deb --info <包路径>`、`dpkg-deb --contents <包路径>` 可在目标系统检查包结构。依赖包括桌面运行库和 .NET 所需的 [Ubuntu](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install) 或 [Debian](https://learn.microsoft.com/en-us/dotnet/core/install/linux-debian) 原生库。
+
+`chrome-sandbox` 保持 0755。启用 Ubuntu 用户命名空间限制且解析器支持时，安装脚本按 [electron-builder 模板](https://github.com/electron-userland/electron-builder/blob/master/packages/app-builder-lib/templates/linux/apparmor-profile.tpl) 为固定主程序路径配置 AppArmor。保留本地已有配置，卸载时仅清理本包创建且内容未变的配置。若系统策略禁止用户命名空间且不支持该配置，Chromium 沙盒可能无法启动。打包过程不安装软件、不更改主机策略。
+
+## 工作区和会话测试
+
+在仓库根目录运行，需要 .NET 10、Python 3.11 以上和 AsyncSSH。测试程序只使用临时目录、生成的凭据和本机回环服务。使用独立环境安装测试依赖。
+
+```sh
+dotnet build src/Bridge/ApexShell.Bridge.csproj -c Release
+dotnet run --project tests/PortableWorkspace -c Release
+python -B tests/PortableSessions/loopback.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+```
+
+最后一项需要仓库包含 `v0.8.0` 对应的原始提交。脚本单独编译旧版核心，生成 40 条 SSH 和 17 条 RDP 连接，经新客户端导入、编辑和导出，再用旧版核心校验两层分组、密码、分辨率、窗口设置和新增命令。它不会读取现有工作区。
+
+### 验证目标平台的后端
+
+在目标平台运行同一回环测试，改用对应的可执行文件。Mac 示例假定应用已解压到当前目录，Linux 示例使用已安装的程序。运行该测试不会打开图形窗口。
+
+```sh
+# macOS
+python3 -B tests/PortableSessions/loopback.py ./ApexShell.app/Contents/Resources/bridge/ApexShell.Bridge
+# Ubuntu / Debian
+python3 -B tests/PortableSessions/loopback.py /opt/apexshell/resources/bridge/ApexShell.Bridge
+```
+
+### 在 Windows 隔离桌面检查界面
+
+先按前文准备前端目录并编译无 RID 的 Release 后端。将官方 `electron-v45.7.0-win32-x64.zip` 对照官方校验清单检查后，解压到 `artifacts/portable-ui-runtime/`。确认 `electron.exe` 直接位于该目录。让 `python` 可导入 AsyncSSH，然后在 PowerShell 7 中运行 `./tests/PortableDesktop/Run.ps1`。启动器使用独立桌面，测试副本的工作区、截图和日志只写入本次新建的 `artifacts/portable-ui-run-*/`。文件选择器与 RDP 外部打开由临时文件模拟，SSH 和 SFTP 使用真实的本机回环连接。测试入口不会被打包。

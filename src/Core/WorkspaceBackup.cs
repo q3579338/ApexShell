@@ -107,13 +107,16 @@ public sealed class WorkspaceBackup : IDisposable
         }
     }
 
-    public static WorkspaceBackup Open(string path, string password)
+    public static WorkspaceBackup Open(string path, string password) => Open(path, password, out _);
+
+    public static WorkspaceBackup Open(string path, string password, out string digest)
     {
         using var input = File.OpenRead(path);
         if (input.Length < Magic.Length + SaltSize + 28 || input.Length > MaxBytes + Magic.Length + SaltSize + 28)
             throw new InvalidDataException(CoreMessages.T("备份文件不完整或超过大小限制。"));
         var buffer = new byte[(int)input.Length];
         input.ReadExactly(buffer);
+        digest = Convert.ToHexString(SHA256.HashData(buffer));
         if (!buffer.AsSpan().StartsWith(Magic)) throw new InvalidDataException(CoreMessages.T("无法识别这个版本的 ApexShell 备份。"));
         byte[] key = Derive(password, buffer.AsSpan(Magic.Length, SaltSize));
         try

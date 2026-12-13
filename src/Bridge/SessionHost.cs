@@ -1,0 +1,202 @@
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Renci.SshNet.Common;
+using SshWorkbench.Core;
+
+namespace ApexShell.Bridge;
+
+internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object> emit) : IDisposable
+{
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly object Ok = new { ok = true };
+    private readonly object gate = new();
+    private readonly Dictionary<string, Tab> sessions = new(StringComparer.Ordinal);
+    private bool disposed;
+
+    public bool HasSessions { get { lock (gate) return sessions.Count != 0; } }
+
+    public async Task<object?> HandleAsync(string method, JsonElement args, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (method.StartsWith("sftp.", StringComparison.Ordinal))
+            return await FilesAsync(method, args, token);
+
+        var id = Identifier(args.GetProperty("sessionId"));
+        if (method == "session.open") return await OpenAsync(id, args, token);
+        var tab = Find(id);
+        switch (method)
+        {
+            case "session.close":
+                if (tab != null)
+                {
+                    await tab.StopAsync();
+                    await tab.Finished.Task.WaitAsync(token);
+                }
+                break;
+            case "session.trust":
+                var decision = args.GetProperty("decision").GetString() switch
+                {
+                    "once" => HostKeyDecision.Once,
+                    "save" => HostKeyDecision.Save,
+                    "cancel" => HostKeyDecision.Cancel,
+                    _ => throw new ArgumentException("请选择如何处理此主机指纹。")
+                };
+                if (tab == null || !tab.Decide(Identifier(args.GetProperty("requestId")), decision))
+                    throw new InvalidOperationException("此指纹确认已失效。");
+                break;
+            case "session.ack":
+                // A final paint callback can arrive after the tab closed.
+                tab?.Acknowledge(args.GetProperty("seq").GetInt64());
+                break;
+            case "session.input":
+                var terminal = Connected(tab);
+                if (!terminal.TrySend(DecodeInput(args.GetProperty("data"))))
+                    throw new InvalidOperationException("终端已关闭或输入队列已满，本次输入未发送。");
+                break;
+            case "session.resize":
+                Connected(tab).Resize(Size(args, required: true));
+                break;
+            case "session.monitor":
+                var target = Connected(tab);
+                if (!tab!.Server.EnableExecChannel) throw new InvalidOperationException("此连接已关闭 Exec Channel。");
+                try { return await target.ReadSystemAsync(token); }
+                catch (OperationCanceledException) { throw; }
+                catch { throw new IOException("无法读取 Linux 系统信息，请检查服务器及执行通道。"); }
+            default:
+                throw new ArgumentException("不支持该终端操作。");
+        }
+        return Ok;
+    }
+
+    private Tab? Find(string id)
+    {
+        lock (gate) return sessions.GetValueOrDefault(id);
+    }
+
+    private static TerminalSession Connected(Tab? tab) =>
+        tab?.Terminal is { } terminal && !tab.Token.IsCancellationRequested
+            ? terminal : throw new InvalidOperationException("该 SSH 标签尚未连接或已关闭。");
+
+    private async Task<object> OpenAsync(string id, JsonElement args, CancellationToken token)
+    {
+        var serverId = args.GetProperty("serverId").GetGuid();
+        var size = Size(args, required: false);
+        var server = workspace.Workspace.Servers.FirstOrDefault(item => item.Id == serverId)
+            ?? throw new ArgumentException("未找到这条连接，请刷新连接列表。");
+        if (server.Protocol != ProtocolKind.Ssh) throw new ArgumentException("请选择 SSH 连接。");
+        if (server.RequiresProxy || server.Route is { Kind: not RouteKind.Direct })
+            throw new InvalidOperationException("当前客户端不支持此连接的网络路径，已停止连接。");
+        if (server.Forwards is { Length: > 0 })
+            throw new InvalidOperationException("当前客户端不支持端口转发，已停止连接。");
+        if (server.Authentication == AuthenticationKind.PrivateKey)
+        {
+            if (server.ManagedKeyId is not Guid key || !workspace.Keys.Entries.ContainsKey(key))
+                throw new InvalidOperationException("请在密钥管理器中导入私钥，再为此连接选择托管密钥。");
+        }
+        else if (server.Authentication != AuthenticationKind.Password)
+            throw new InvalidOperationException("当前客户端不支持此认证方式。");
+        server.ValidateForConnection();
+        var secret = server.Authentication == AuthenticationKind.PrivateKey ? string.Empty :
+            (args.TryGetProperty("secret", out var field) ? field.GetString() : null)
+            ?? workspace.Credentials.Read(server) ?? throw new InvalidOperationException("请先输入 SSH 登录密码。");
+        Tab tab;
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (sessions.ContainsKey(id)) throw new InvalidOperationException("此标签已在连接。");
+            // Reserve the ID before yielding, so close and trust can find a pending connection.
+            tab = new Tab(id, server, secret, workspace.Transport, emit);
+            sessions.Add(id, tab);
+        }
+        using var cancel = token.Register(() => _ = tab.StopAsync());
+        try
+        {
+            await Task.Yield();
+            tab.Token.ThrowIfCancellationRequested();
+            tab.Terminal = await tab.Transport.OpenTerminalAsync(server, secret, tab.Approve, size, tab.Token);
+            tab.Token.ThrowIfCancellationRequested();
+        }
+        catch (Exception error)
+        {
+            bool cancelled = tab.Token.IsCancellationRequested;
+            await FinishAsync(tab);
+            if (cancelled || error is OperationCanceledException) throw new OperationCanceledException();
+            // Never surface server-provided authentication errors or private key details over IPC.
+            throw new IOException(error switch
+            {
+                HostPinException => "主机指纹未确认，已停止连接。",
+                SshAuthenticationException => "SSH 认证失败，请检查用户名和密码或托管密钥。",
+                SocketException => "无法连接 SSH 服务器，请检查地址、端口及网络。",
+                SshOperationTimeoutException or TimeoutException => "SSH 连接超时，请稍后重试。",
+                _ => "无法建立 SSH 会话，请检查服务器和连接设置。"
+            });
+        }
+        _ = ReadAsync(tab);
+        return new { sessionId = id };
+    }
+
+    private async Task ReadAsync(Tab tab)
+    {
+        string? error = null;
+        try { await tab.Terminal!.ReadAsync(tab.OutputAsync, tab.Token); }
+        catch { if (!tab.Token.IsCancellationRequested) error = "SSH 会话意外中断。"; }
+        finally
+        {
+            await FinishAsync(tab, new { @event = "session.closed", sessionId = tab.Id, error });
+        }
+    }
+
+    private async Task FinishAsync(Tab tab, object? closed = null)
+    {
+        try
+        {
+            await tab.CleanupAsync();
+            // Deliver the old tab's final event before its ID can be reused.
+            if (closed != null) emit(closed);
+        }
+        finally
+        {
+            lock (gate) sessions.Remove(tab.Id);
+            tab.Finished.TrySetResult();
+        }
+    }
+
+    private static string Identifier(JsonElement field) =>
+        field.ValueKind == JsonValueKind.String && field.GetString() is { Length: > 0 and <= 128 } value &&
+        !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl)
+            ? value : throw new ArgumentException("请求标识无效。");
+
+    private static TerminalSize Size(JsonElement args, bool required)
+    {
+        uint Read(string name, uint fallback)
+        {
+            if (!args.TryGetProperty(name, out var value)) return fallback;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var size) && size <= 65535) return size;
+            throw new ArgumentException("终端尺寸无效。");
+        }
+        var cols = Read("cols", required ? 0 : TerminalSize.Default.Columns);
+        var rows = Read("rows", required ? 0 : TerminalSize.Default.Rows);
+        if (cols == 0 || rows == 0) throw new ArgumentException("终端行数和列数必须大于零。");
+        return new TerminalSize(cols, rows, Read("width", 0), Read("height", 0));
+    }
+
+    private static string DecodeInput(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.String || !data.TryGetBytesFromBase64(out var bytes))
+            throw new ArgumentException("终端输入格式无效。");
+        try { return Utf8.GetString(bytes); }
+        catch (DecoderFallbackException) { throw new ArgumentException("终端输入必须是有效的 UTF-8。"); }
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var tab in sessions.Values) _ = tab.StopAsync();
+            foreach (var operation in operations.Values) _ = operation.CancelAsync();
+        }
+    }
+}

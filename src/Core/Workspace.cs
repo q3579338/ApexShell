@@ -188,13 +188,20 @@ public sealed class WorkspaceStore(string directory, PortableVault? vault = null
     {
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path)) return path;
         string relative = Path.GetRelativePath(root, path);
-        return WithinRoot(relative) ? relative : path;
+        // The original portable SSH credential identity includes the Windows spelling of relative key paths.
+        return WithinRoot(relative) ? relative.Replace('/', '\\') : path;
     }
 
     public static string? ResolvePath(string root, string? path)
     {
         if (string.IsNullOrEmpty(path) || Path.IsPathFullyQualified(path)) return path;
-        var full = Path.GetFullPath(path, root);
+        // Keep external paths from another OS intact for the return trip. Never rebase them under this workspace.
+        if (path.StartsWith('/') || path.StartsWith(@"\\", StringComparison.Ordinal) ||
+            path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/') return path;
+        var local = path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(local) || local.Length >= 2 && char.IsAsciiLetter(local[0]) && local[1] == ':')
+            throw new IOException(CoreMessages.T("便携路径超出程序目录。"));
+        var full = Path.GetFullPath(local, root);
         return WithinRoot(Path.GetRelativePath(root, full)) ? full : throw new IOException(CoreMessages.T("便携路径超出程序目录。"));
     }
 

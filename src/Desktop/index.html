@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>ApexShell</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="desktop.css">
+<script defer src="vendor/xterm.js"></script>
+<script defer src="vendor/addon-fit.js"></script>
+<script defer src="interface.js"></script>
+<script defer src="workspace.js"></script>
+<script defer src="sessions.js"></script>
+<script defer src="files.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<main id="start">
+  <section class="welcome">
+    <div class="brand"><img src="icon.png" alt="">ApexShell</div>
+    <div id="welcomeBody" role="status">正在打开工作区…</div>
+    <div id="version"></div>
+  </section>
+</main>
+<main id="shell" hidden>
+  <aside id="left">
+    <header><button id="space" class="plain" title="切换工作区"></button><button aria-label="工作区菜单" id="menu" class="icon" data-icon="more"></button></header>
+    <div class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索连接或分组" aria-label="搜索连接或分组"><kbd>Ctrl K</kbd></div>
+    <div class="bar section"><b>连接管理器</b><span class="fill"></span>
+      <button class="icon" id="addGroup" data-icon="folderPlus" title="新建分组"></button>
+      <button class="icon" id="addServer" data-icon="plus" title="新建连接"></button>
+    </div>
+    <nav id="tree" aria-label="连接列表"></nav>
+    <section id="monitor" hidden></section>
+    <div class="bar foot"><button class="plain" id="import" data-icon="import">导入</button><button class="plain" id="export" data-icon="export">导出</button><span class="fill"></span><button class="icon" data-icon="key" title="导入私钥" id="key"></button></div>
+  </aside>
+  <div id="sideSize" role="separator" aria-label="调整侧栏宽度"></div>
+  <section id="right">
+    <header id="tabbar">
+      <button class="icon" id="sideToggle" data-icon="panel" title="切换侧栏"></button>
+      <div id="tabs" role="tablist"></div>
+      <button class="icon" id="newTab" data-icon="plus" title="新建连接"></button>
+      <span class="fill"></span>
+      <button class="plain" id="batch" data-icon="batch">多机上传</button>
+      <button class="icon" id="info" title="关于 ApexShell" data-icon="info"></button>
+    </header>
+    <section id="home">
+      <div class="homeHead">
+        <div><h1 id="heading">全部连接</h1><p id="totals"></p></div>
+        <span class="fill"></span>
+        <button id="importBackup" data-icon="import">导入备份</button>
+        <button class="primary" id="newServer" data-icon="plus">新建连接</button>
+      </div>
+      <div class="tableWrap"><table class="connections"><thead><tr><th>名称</th><th>主机</th><th>端口</th><th>用户名</th><th>分组</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+        <section id="empty" hidden></section>
+      </div>
+    </section>
+    <section id="work" hidden>
+      <div id="panes"></div>
+      <div id="split" role="separator" aria-label="调整文件面板高度"></div>
+      <section id="dock">
+        <div class="bar dockbar">
+          <button class="plain" id="filesTab" data-icon="folder">文件</button>
+          <button class="plain" id="cmdTab" data-icon="command">快捷命令</button>
+          <span class="fill"></span>
+          <button class="plain" id="retry" data-icon="refresh">重新连接</button>
+          <button class="plain" id="interrupt" data-icon="stop">中断</button>
+          <button class="icon" id="collapse" data-icon="down" title="展开 / 折叠底部面板"></button>
+        </div>
+        <div id="files">
+          <div class="bar tools">
+            <button class="icon" id="homeFolder" data-icon="home" title="主目录"></button>
+            <button class="icon" id="up" data-icon="up" title="上级目录"></button>
+            <button class="icon" id="reload" data-icon="refresh" title="刷新"></button>
+            <input id="path" class="fill" aria-label="远端目录" placeholder="远端目录，按 Enter 打开">
+            <button class="plain" id="upload" data-icon="upload">上传</button>
+            <button class="plain" id="download" data-icon="download">下载</button>
+          </div>
+          <div class="tableWrap"><table class="browser"><thead><tr><th>文件名</th><th>大小</th><th>修改时间</th><th>权限</th></tr></thead><tbody id="entries"></tbody></table>
+            <p class="hint" role="status" id="fileMessage"></p></div>
+        </div>
+        <div id="commands" hidden>
+          <div class="bar tools"><select id="commandGroups" aria-label="命令分组"></select><button class="icon" id="newCommandGroup" data-icon="folderPlus" title="新建命令分组"></button><button class="plain" id="newCommand" data-icon="plus">添加命令</button>
+            <span class="fill"></span><span class="hint">单击发送到当前会话</span></div>
+          <div id="shortcuts"></div>
+        </div>
+      </section>
+    </section>
+    <footer><span id="status" role="status"></span><span class="fill"></span><button id="cancelTransfer" hidden>取消传输</button><span id="sessionCount"></span></footer>
+  </section>
+</main>
+<div id="context" hidden></div>
+<dialog id="modal"><form id="form" autocomplete="off">
+  <header><h2></h2><button id="dismiss" class="icon" type="button" data-icon="x" aria-label="关闭"></button></header>
+  <div id="fields"></div>
+  <div id="problem" role="alert"></div>
+  <div id="actions" class="bar"></div>
+</form></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

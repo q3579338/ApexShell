@@ -3,6 +3,8 @@ using Renci.SshNet.Common;
 
 namespace SshWorkbench.Core;
 
+public sealed class RemoteFileExistsException() : IOException(CoreMessages.T("远端已存在同名文件。"));
+
 public sealed record RemoteEntry(string Name, string Path, bool Directory, bool SymbolicLink, long Size, DateTime ModifiedUtc, string Mode = "", string Owner = "");
 
 public sealed partial class RemoteFiles : IDisposable
@@ -52,7 +54,7 @@ public sealed partial class RemoteFiles : IDisposable
         try
         {
             if (!replace && await client.ExistsAsync(remotePath, cancellationToken).ConfigureAwait(false))
-                throw new IOException(CoreMessages.T("远端已存在同名文件。"));
+                throw new RemoteFileExistsException();
             const int transferBuffer = 16 * 1024;
             await using var local = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, transferBuffer, useAsync: true);
             await using (var destination = await client.OpenAsync(temporary, FileMode.CreateNew, FileAccess.Write, cancellationToken).ConfigureAwait(false))

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+[ "$1" = remove ] || exit 0
+src=/opt/apexshell/resources/apexshell.apparmor
+dest=/etc/apparmor.d/apexshell
+marker=/var/lib/apexshell/apparmor-installed
+[ -f "$marker" ] || exit 0
+if [ ! -L "$dest" ] && cmp -s "$src" "$dest"; then
+    if command -v apparmor_parser >/dev/null && ! { [ -x /usr/bin/ischroot ] && /usr/bin/ischroot; }; then
+        apparmor_parser --remove "$dest" || true
+    fi
+    rm -f "$dest"
+fi
+rm -f "$marker"
+rmdir /var/lib/apexshell 2>/dev/null || true

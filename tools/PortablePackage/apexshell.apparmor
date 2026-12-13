@@ -1,0 +1,8 @@
+# ApexShell on Ubuntu with restricted unprivileged user namespaces.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile "apexshell" "/opt/apexshell/apexshell" flags=(unconfined) {
+    userns,
+    include if exists <local/apexshell>
+}

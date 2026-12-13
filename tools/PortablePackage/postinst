@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+[ "$1" = configure ] || exit 0
+src=/opt/apexshell/resources/apexshell.apparmor
+dest=/etc/apparmor.d/apexshell
+marker=/var/lib/apexshell/apparmor-installed
+# Systems without the Ubuntu userns restriction need no profile.
+[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)" = 1 ] || exit 0
+[ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null || exit 0
+apparmor_parser --skip-kernel-load --debug "$src" >/dev/null 2>&1 ||
+    { echo 'ApexShell userns profile is unsupported on this system.' >&2; exit 0; }
+# Leave all existing local policy intact.
+if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    mkdir -p /var/lib/apexshell
+    (set -C; cat "$src" > "$dest")
+    : > "$marker"
+fi
+[ -f "$marker" ] && [ ! -L "$dest" ] && cmp -s "$src" "$dest" || exit 0
+if [ -x /usr/bin/ischroot ] && /usr/bin/ischroot; then exit 0; fi
+apparmor_parser --replace --skip-read-cache "$dest"

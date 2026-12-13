@@ -231,6 +231,16 @@ public sealed class PortableCredentials(string directory, PortableVault vault) :
         lock (gate) return Load().GetValueOrDefault(Identity(server)) is { Length: > 0 };
     }
 
+    // A workspace snapshot needs only presence flags. Decrypt the file once for the whole list.
+    public IReadOnlyDictionary<Guid, bool> PasswordStatus(IEnumerable<ServerProfile> profiles)
+    {
+        lock (gate)
+        {
+            var entries = Load();
+            return profiles.ToDictionary(s => s.Id, s => entries.GetValueOrDefault(Identity(s)) is { Length: > 0 });
+        }
+    }
+
     public string? Read(ServerProfile server)
     {
         lock (gate) return Load().GetValueOrDefault(Identity(server));

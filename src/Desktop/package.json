@@ -1,0 +1,8 @@
+{
+  "name": "apexshell",
+  "productName": "ApexShell",
+  "version": "1.0.0-preview.1",
+  "description": "ApexShell · SSH / SFTP workspace",
+  "license": "MIT",
+  "main": "main.cjs"
+}
