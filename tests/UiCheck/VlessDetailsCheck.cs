@@ -158,6 +158,35 @@ internal static partial class Program
             await popup;
             if (store.Load().VlessNodes.First().Name != "已改名" || store.Load().Servers.Single().Route != loaded.Servers.Single().Route)
                 throw new Exception("Nested manager failed to preserve its independent save and the original server route.");
+            manager.UpdateLayout();
+            var row = tree.Items.OfType<ServerTreeNode>().Single(n => n.Server?.Id == server.Id);
+            main.SelectRow((TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(row), System.Windows.Input.ModifierKeys.None);
+            var save = NextDialog<ServerEditor>(manager, Ui.T("编辑连接"), editor =>
+            {
+                editor.Categories.SelectedIndex = 2;
+                editor.UpdateLayout();
+                Nested(editor, "ManageVlessPicker", "VLESS 节点管理", library =>
+                {
+                    Nested(library, "EditVless", "编辑 VLESS 节点", form =>
+                    {
+                        Control<TextBox>(form, "VlessPort").Text = "9443";
+                        var confirm = NextDialog<Window>(form, Ui.T("编辑 VLESS 节点"), prompt =>
+                            Press(Visuals<Button>(prompt).Single(b => b.Content.Equals(Ui.T("是")))));
+                        Press(DialogDefault(form));
+                        if (!confirm.IsCompleted) throw new Exception("No nested shared-change confirmation.");
+                        confirm.GetAwaiter().GetResult();
+                    });
+                    Press(DialogDefault(library));
+                });
+                editor.Notes.Text = "keep draft";
+                editor.ProxyFields.Children.OfType<ComboBox>().Single().SelectedIndex = 0;
+                Press(editor.Accept);
+            });
+            main.MenuEdit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, main.MenuEdit));
+            await save;
+            var updated = store.Load();
+            if (updated.VlessNodes.First().Route.Port != 9443 || updated.Servers.Single() is not { Route: null, Notes: "keep draft" })
+                throw new Exception("Nested route edit blocked a subsequent direct selection.");
             manager.Close();
         }
         finally { main.Close(); }

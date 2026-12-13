@@ -109,7 +109,6 @@ internal static partial class Dialogs
         w.EncodingName.ItemsSource = new[] { "utf-8", "gb2312", "gb18030", "big5", "shift_jis", "iso-8859-1" };
         w.EncodingName.Text = original?.Encoding ?? "utf-8";
         w.Exec.IsChecked = original?.EnableExecChannel ?? true;
-        w.ConfirmDirect.Visibility = original?.RequiresProxy == true ? Visibility.Visible : Visibility.Collapsed;
         if (!string.IsNullOrEmpty(original?.ImportNote)) w.Warnings.Children.Add(Hint(Ui.ImportNote(original.ImportNote), "WarningBrush"));
         var selection = initialKey;
         w.KeyPath.Text = selection?.Label ?? original?.KeyPath ?? "";
@@ -128,17 +127,18 @@ internal static partial class Dialogs
             x.Route is null or { Kind: RouteKind.Direct } && !x.RequiresProxy).ToArray();
         var network = BuildNetwork(w, w.ProxyFields, w.TunnelFields, new(original?.Route, original?.Forwards), jumps, vault,
             savedNodes, manageNodes: manageNodes);
-        w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
-        network.Mode.SelectionChanged += (_, _) => w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
+        network.SetRdp(w.Protocol.SelectedIndex == 1);
         w.UseProxy.Click += (_, _) =>
         {
-            if (w.UseProxy.IsChecked != true) { network.Mode.SelectedIndex = 0; return; }
+            if (w.UseProxy.IsChecked != true) { network.Mode.SelectedValue = RouteKind.Direct; return; }
             w.Categories.SelectedIndex = 2;
-            if (network.Mode.SelectedIndex == 0) network.Mode.SelectedIndex = (int)RouteKind.Vless;
+            if (network.Mode.SelectedIndex <= 0) network.Mode.SelectedValue = RouteKind.Vless;
             network.Mode.Focus();
         };
 
-        bool HasSavedRdpPassword() => vault != null && hasRdpPassword && w.Protocol.SelectedIndex == 1 &&
+        bool Direct() => network.Mode.SelectedItem is NetworkMode { Kind: RouteKind.Direct };
+        bool CanSaveRdpPassword() => vault != null && w.Protocol.SelectedIndex == 1 && Direct();
+        bool HasSavedRdpPassword() => CanSaveRdpPassword() && hasRdpPassword &&
             original is { Protocol: ProtocolKind.Rdp } &&
             original.Host.Equals(w.Host.Text.Trim().TrimStart('[').TrimEnd(']'), StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(w.Port.Text, out int port) && original.Port == port && original.Username == w.Username.Text.Trim();
@@ -155,13 +155,18 @@ internal static partial class Dialogs
             if (changePort && w.Port.Text == (rdp ? "22" : "3389")) w.Port.Text = rdp ? "3389" : "22";
             w.GeneralItem.Content = rdp ? Ui.T("远程桌面连接") : Ui.T("SSH 连接");
             var ssh = rdp ? Visibility.Collapsed : Visibility.Visible;
-            w.Auth.Visibility = w.MethodLabel.Visibility = w.Advanced.Visibility = w.KeyLabel.Visibility = w.KeyRow.Visibility = ssh;
-            w.TerminalItem.Visibility = w.ProxyItem.Visibility = w.TunnelItem.Visibility = ssh;
+            w.Auth.Visibility = w.MethodLabel.Visibility = w.SshAdvanced.Visibility = w.KeyLabel.Visibility = w.KeyRow.Visibility = ssh;
+            w.TerminalItem.Visibility = w.TunnelItem.Visibility = ssh;
+            w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
+            w.ConfirmDirect.Visibility = original?.RequiresProxy == true && Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpDisplayPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
-            w.DesktopInfo.Visibility = rdp && vault == null ? Visibility.Visible : Visibility.Collapsed;
-            w.RdpPasswordInfo.Visibility = rdp && vault != null ? Visibility.Visible : Visibility.Collapsed;
+            w.DesktopInfo.Visibility = rdp && Direct() && vault == null ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpPasswordInfo.Visibility = CanSaveRdpPassword() ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpNodeInfo.Visibility = rdp && !Direct() ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpNodeInfo.Text = network.Mode.SelectedIndex < 0 ? Ui.T("远程桌面仅支持直连或 VLESS 节点，请选择连接方式。")
+                : Ui.T("通过 VLESS 节点连接时，登录由 Windows 远程桌面处理。工作区密码将保留，仅供直连使用。");
             w.KeyRow.IsEnabled = key;
-            bool showPassword = rdp ? vault != null : !key;
+            bool showPassword = rdp ? CanSaveRdpPassword() : !key;
             bool savedRdp = HasSavedRdpPassword();
             bool keepSsh = !rdp && !key && original is { Authentication: AuthenticationKind.Password, Protocol: ProtocolKind.Ssh } &&
                 original.Host.Equals(w.Host.Text.Trim(), StringComparison.OrdinalIgnoreCase) && original.Port.ToString() == w.Port.Text &&
@@ -171,7 +176,7 @@ internal static partial class Dialogs
             w.Password.IsEnabled = !savedRdp || w.ClearRdpPassword.IsChecked != true;
             w.KeepHint.Visibility = (keepSsh || savedRdp) && w.Password.IsEnabled && !PasswordEntered()
                 ? Visibility.Visible : Visibility.Collapsed;
-            if (rdp) w.Categories.SelectedIndex = 0;
+            if (rdp && w.Categories.SelectedIndex is 1 or 3) w.Categories.SelectedIndex = 0;
         }
 
         void TargetChanged(bool changePort)
@@ -181,7 +186,8 @@ internal static partial class Dialogs
             Update(changePort);
         }
 
-        w.Protocol.SelectionChanged += (_, _) => TargetChanged(true);
+        w.Protocol.SelectionChanged += (_, _) => { network.SetRdp(w.Protocol.SelectedIndex == 1); TargetChanged(true); };
+        network.Mode.SelectionChanged += (_, _) => Update(false);
         w.Auth.SelectionChanged += (_, _) => Update(false);
         w.Password.PasswordChanged += (_, _) => Update(false);
         w.ClearRdpPassword.Checked += (_, _) => { w.Password.Clear(); Update(false); };
@@ -205,7 +211,7 @@ internal static partial class Dialogs
                 if ((!rdp && account.Length == 0) || account.Any(char.IsControl))
                     throw new ArgumentException(rdp ? Ui.T("用户名包含无效字符。") : Ui.T("请填写有效的 SSH 用户名。"));
                 bool clearRdpPassword = HasSavedRdpPassword() && w.ClearRdpPassword.IsChecked == true;
-                bool saveRdpPassword = rdp && vault != null && !clearRdpPassword && PasswordEntered();
+                bool saveRdpPassword = CanSaveRdpPassword() && !clearRdpPassword && PasswordEntered();
                 if (saveRdpPassword && account.Length == 0)
                 {
                     w.Username.Focus();
@@ -219,7 +225,7 @@ internal static partial class Dialogs
                 page = 1;
                 string encoding = rdp ? "utf-8" : TerminalEncodings.Get(w.EncodingName.Text.Trim()).WebName;
                 page = 2;
-                var options = rdp ? new NetworkChoice(null, null) : network.Read();
+                var options = network.Read();
                 var note = original?.ImportNote?.Replace(FinalShellImporter.MissingKeyNote, "").Trim();
                 var profile = new ServerProfile(original?.Id ?? Guid.NewGuid(),
                     string.IsNullOrWhiteSpace(w.ProfileName.Text) ? address : w.ProfileName.Text.Trim(),

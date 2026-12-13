@@ -408,7 +408,7 @@ internal static partial class Program
             Row(nodes[3]).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
                 { RoutedEvent = UIElement.PreviewMouseRightButtonDownEvent });
             if (!moved.MenuConnect.IsEnabled || !moved.MenuConnect.Header.Equals("打开选中的 5 条连接")) throw new Exception("Multi-open menu disabled.");
-            if (!moved.MenuVless.IsEnabled || !moved.MenuVless.Header.Equals("为 5 条 SSH 连接设置 VLESS…"))
+            if (!moved.MenuVless.IsEnabled || !moved.MenuVless.Header.Equals("为 5 条连接设置 VLESS…"))
                 throw new Exception("Missing VLESS multi-select action.");
             var batch = NextDialog<Window>(manager, "设置 VLESS 节点", dialog =>
             {

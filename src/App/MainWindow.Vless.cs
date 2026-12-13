@@ -29,7 +29,7 @@ public partial class MainWindow
     private void OpenVlessNodes(bool assign)
     {
         if (ImportBusy()) return;
-        var ids = markedNodes.Where(n => !n.IsDeleted && n.Server?.Protocol == ProtocolKind.Ssh)
+        var ids = markedNodes.Where(n => !n.IsDeleted && SavedVlessNode.Supports(n.Server))
             .Select(n => n.Server!.Id).ToHashSet();
         if (assign && ids.Count == 0) return;
         var original = workspace;
@@ -40,7 +40,7 @@ public partial class MainWindow
             MessageBox.Show(DialogOwner, Ui.T("连接已在其他窗口更改，请重新选择。"), Ui.T("VLESS 节点管理"));
             return;
         }
-        Commit(next, assign ? Ui.F($"已为 {ids.Count} 条 SSH 连接设置 VLESS，下次连接时生效。") : Ui.T("已保存 VLESS 节点。"));
+        Commit(next, assign ? Ui.F($"已为 {ids.Count} 条连接设置 VLESS，下次连接时生效。") : Ui.T("已保存 VLESS 节点。"));
     }
 }
 
@@ -57,16 +57,16 @@ internal static partial class Dialogs
         var retained = initial;
         if (ids != null)
         {
-            var targets = draft.Servers.Where(s => s.Protocol == ProtocolKind.Ssh && ids.Contains(s.Id)).ToArray();
+            var targets = draft.Servers.Where(s => SavedVlessNode.Supports(s) && ids.Contains(s.Id)).ToArray();
             if (targets.Length == 0 || targets.Length != ids.Count) return false;
-            AddField(panel, Ui.F($"已选 {targets.Length} 条 SSH 连接"), new TextBox
+            AddField(panel, Ui.F($"已选 {targets.Length} 条连接"), new TextBox
             {
                 Name = "VlessTargets", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 84,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Text = string.Join(" · ", targets.Select(t => t.Name))
             });
             panel.Children.Add(Hint(Ui.T("将替换所选连接的代理设置，下次连接时生效。"), "SecondaryBrush"));
-            current = draft.VlessNodes.FirstOrDefault(n => targets.All(t => t.Route == n.Route));
+            current = draft.VlessNodes.FirstOrDefault(n => targets.All(n.IsUsedBy));
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         panel.Children.Add(row);

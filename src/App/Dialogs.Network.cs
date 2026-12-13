@@ -32,17 +32,40 @@ internal static partial class Dialogs
         finally { fields.Link.Clear(); }
     }
 
-    private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read);
+    private sealed record NetworkMode(RouteKind Kind, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read, Action<bool> SetRdp);
 
     private static NetworkFields BuildNetwork(Window dialog, StackPanel panel, StackPanel tunnels, NetworkChoice choice,
         IReadOnlyList<ServerProfile> hosts, PortableVault? vault, IReadOnlyList<SavedVlessNode>? savedNodes, bool forceRelay = false,
         Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null)
     {
+        NetworkMode[] modes =
+        [
+            new(RouteKind.Direct, Ui.T("直连")), new(RouteKind.Http, "HTTP CONNECT"),
+            new(RouteKind.Socks4, "SOCKS4"), new(RouteKind.Socks5, "SOCKS5"),
+            new(RouteKind.Jump, Ui.T("SSH 跳板机")), new(RouteKind.Vless, "VLESS"),
+            new(RouteKind.TcpRelay, Ui.T("双边 TCP 加速（自建中继）"))
+        ];
+        var selectedKind = forceRelay ? RouteKind.TcpRelay : choice.Route?.Kind ?? RouteKind.Direct;
         var mode = new ComboBox
         {
-            ItemsSource = new[] { Ui.T("直连"), "HTTP CONNECT", "SOCKS4", "SOCKS5", Ui.T("SSH 跳板机"), "VLESS", Ui.T("双边 TCP 加速（自建中继）") },
-            SelectedIndex = (int)(forceRelay ? RouteKind.TcpRelay : choice.Route?.Kind ?? RouteKind.Direct)
+            ItemsSource = modes, SelectedValuePath = nameof(NetworkMode.Kind), SelectedValue = selectedKind
         };
+        bool rdp = false;
+        void SetRdp(bool value)
+        {
+            if (rdp == value) return;
+            if (mode.SelectedValue is RouteKind current) selectedKind = current;
+            rdp = value;
+            var available = rdp ? modes.Where(m => m.Kind is RouteKind.Direct or RouteKind.Vless).ToArray() : modes;
+            mode.ItemsSource = available;
+            // An SSH-only route needs an explicit replacement. Switching back restores the draft.
+            mode.SelectedItem = available.FirstOrDefault(m => m.Kind == selectedKind);
+        }
         AddField(panel, Ui.T("连接方式"), mode);
         var proxy = new StackPanel();
         var host = AddText(proxy, Ui.T("代理地址"), choice.Route?.Host);
@@ -87,7 +110,7 @@ internal static partial class Dialogs
                 !string.IsNullOrWhiteSpace(n.Name) && !n.Name.Contains("vless://", StringComparison.OrdinalIgnoreCase)).ToList();
             if (selected is { Kind: RouteKind.Vless } current && !nodes.Any(n => n.Route == current))
             {
-                string hostLabel = current.Host.Contains(':') ? $"[{current.Host}]" : current.Host;
+                string hostLabel = current.Host?.Contains(':') == true ? $"[{current.Host}]" : current.Host ?? "";
                 nodes.Add(new(Ui.F($"当前节点 · {hostLabel}:{current.Port}"), current));
             }
             reloading = true;
@@ -126,10 +149,11 @@ internal static partial class Dialogs
         panel.Children.Add(nodeBox);
         void Update()
         {
-            relay.Visibility = mode.SelectedIndex == (int)RouteKind.TcpRelay ? Visibility.Visible : Visibility.Collapsed;
-            proxy.Visibility = mode.SelectedIndex is >= 1 and <= 3 ? Visibility.Visible : Visibility.Collapsed;
-            jumpBox.Visibility = mode.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
-            nodeBox.Visibility = mode.SelectedIndex == (int)RouteKind.Vless ? Visibility.Visible : Visibility.Collapsed;
+            var kind = (mode.SelectedItem as NetworkMode)?.Kind;
+            relay.Visibility = kind == RouteKind.TcpRelay ? Visibility.Visible : Visibility.Collapsed;
+            proxy.Visibility = kind is RouteKind.Http or RouteKind.Socks4 or RouteKind.Socks5 ? Visibility.Visible : Visibility.Collapsed;
+            jumpBox.Visibility = kind == RouteKind.Jump ? Visibility.Visible : Visibility.Collapsed;
+            nodeBox.Visibility = kind == RouteKind.Vless ? Visibility.Visible : Visibility.Collapsed;
         }
         mode.SelectionChanged += (_, _) => Update();
         Update();
@@ -150,7 +174,10 @@ internal static partial class Dialogs
         NetworkChoice Read()
         {
             RouteSettings? route = null;
-            var kind = (RouteKind)mode.SelectedIndex;
+            if (mode.SelectedItem is not NetworkMode selected || (rdp && selected.Kind is not (RouteKind.Direct or RouteKind.Vless)))
+                throw new ArgumentException(rdp ? Ui.T("远程桌面仅支持直连或 VLESS 节点，请选择连接方式。")
+                    : Ui.T("请在连接设置中指定网络路径或确认可以直连。"));
+            var kind = selected.Kind;
             if (kind == RouteKind.Jump)
             {
                 if (jump.SelectedValue is not Guid id) throw new ArgumentException(Ui.T("请选择跳板机。"));
@@ -172,10 +199,11 @@ internal static partial class Dialogs
                     throw new ArgumentException(Ui.T("代理端口须在 1 到 65535 之间。"));
                 route = new RouteSettings(kind, ServerProfile.NormalizeHost(host.Text), number, user.Text.Trim());
             }
+            if (rdp) return new NetworkChoice(route, null);
             if (rules.GroupBy(x => (x.Port, x.Remote)).Any(x => x.Count() > 1)) throw new DuplicateListenerException();
             return new NetworkChoice(route, rules.Count == 0 ? null : rules.ToArray());
         }
-        return new(mode, nodeLink, Read);
+        return new(mode, nodeLink, Read, SetRdp);
     }
 
     private static PortMapping? AskMapping(Window owner)

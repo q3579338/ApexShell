@@ -1,6 +1,6 @@
 # ApexShell
 
-**Windows x64 · 0.7.1 r36**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r36/ApexShell-0.7.1-r36-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r36/ApexShell-0.7.1-r36-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r36)
+**Windows x64 · 0.7.1 r37**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r37/ApexShell-0.7.1-r37-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r37/ApexShell-0.7.1-r37-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r37)
 
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
@@ -8,7 +8,7 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 **ApexShell 新增了哪些功能？**
 
-- **共享 VLESS 节点**。保存一次链接，就能给多台 SSH 服务器批量设置代理。可以逐项编辑配置、查看关联服务器、测试 TCP 延迟。[查看操作步骤](docs/guide.md#多台服务器共用-vless-节点)
+- **共享 VLESS 节点**。SSH 和 Windows 远程桌面可以混合多选，共用一个节点。可以逐项编辑配置、查看关联服务器、测试 TCP 延迟。[查看操作步骤](docs/guide.md#多台服务器共用-vless-节点)
 - **跨窗口搜索**。在所有打开的终端里查找报错，双击结果跳回对应标签。
 - **群发回显对比**。向多个窗口里的在线会话发送同一条命令，按输出内容分组，快速找出结果不同的服务器。
 - **多机文件同步**。选一次本地文件，上传到多台服务器的指定目录，默认跳过同名文件。
@@ -26,8 +26,8 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 支持 Windows 10 / 11 x64。两个版本都带有 .NET 运行时。
 
-- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r36/ApexShell-0.7.1-r36-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
-- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r36/ApexShell-0.7.1-r36-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r37/ApexShell-0.7.1-r37-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
+- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r37/ApexShell-0.7.1-r37-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 - **从旧版升级** 请先在旧版通过 **工作区 → 导出配置** 保存加密备份。新版首次启动时选 **从备份导入**。[查看迁移说明](docs/guide.md#备份与恢复)
 
 GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构建说明](docs/build.md)。
@@ -42,10 +42,10 @@ GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构
 | 想做的事 | 从这里开始 |
 | --- | --- |
 | 批量连接 | 在连接管理器里按住 Shift 连选，或按住 Ctrl 逐个选择，右键打开 |
-| [保存 Windows 远程桌面密码](docs/guide.md#远程桌面密码) | 右键编辑远程桌面连接，填写用户名和密码，点击 **确定**。双击使用系统客户端，右键选择 **用工作区密码连接** 可使用已保存的密码 |
+| [保存 Windows 远程桌面密码](docs/guide.md#远程桌面密码) | 直连时可在编辑器填写用户名和密码。双击使用系统客户端，右键 **用工作区密码连接** 可使用已保存的密码。通过 VLESS 连接时由 Windows 提示登录 |
 | [设置远程桌面分辨率](docs/guide.md#远程桌面分辨率) | 右键编辑远程桌面连接，在 **显示** 中选择分辨率或自定义宽高，可勾选全屏 |
 | [恢复整个文件夹](docs/guide.md#删除和恢复分组) | 在连接管理器勾选 **显示已删除**，右键点击已删除的文件夹，选择 **恢复**。回收站保留 30 天 |
-| 多台 SSH 共用 VLESS | 在连接管理器用 Ctrl 或 Shift 多选，右键设置 VLESS，选择已保存的节点或新增一个。下次连接时生效 |
+| SSH 和远程桌面共用 VLESS | 在连接管理器用 Ctrl 或 Shift 多选，右键设置 VLESS，选择已保存的节点或新增一个。下次连接时生效 |
 | 同时看两台服务器 | 把标签拖出窗口，或使用分屏。按 `Ctrl+Shift+N` 新建同一工作区的窗口 |
 | 找到某条报错 | **会话工具 → 搜索全部终端**，双击结果跳回对应标签 |
 | 核对多台机器的输出 | 发送到 **全部会话**，确认目标并勾选 **对比本次回显**。跨窗口发送需另外勾选 |
@@ -55,9 +55,11 @@ GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构
 
 ### 管理 VLESS 节点
 
-按 `Alt+A` 打开连接管理器，点钥匙旁的 **VLESS 节点管理**。新增节点时填名称，粘贴分享链接，点 **确定 → 保存**。已保存在 SSH 连接里的节点也会出现在列表中。单台服务器可在 **编辑连接 → 代理服务器** 中选择已有节点，点下拉框右侧的 **管理…** 可直接编辑节点。
+按 `Alt+A` 打开连接管理器，点钥匙旁的 **VLESS 节点管理**。新增节点时填名称，粘贴分享链接，点 **确定 → 保存**。已保存在连接里的节点也会出现在列表中。单台服务器可在 **编辑连接 → 代理服务器** 中选择已有节点，点下拉框右侧的 **管理…** 可直接编辑节点。
 
-在节点管理里更换链接，所有使用它的连接下次都会走新线路。只想调整几台时，在右键菜单选另一个节点。正在运行的会话不会中断。批量设置会替换选中 SSH 连接的原代理，保留登录方式和端口转发规则，跳过远程桌面连接。
+在节点管理里更换链接，所有使用它的连接下次都会走新线路。只想调整几台时，在右键菜单选另一个节点。正在运行的会话不会中断。批量设置会替换所选连接的原代理，保留 SSH 端口转发和远程桌面显示设置。
+
+**通过 VLESS 打开远程桌面**　双击仍启动 Windows 自带的 `mstsc.exe`。每个窗口有独立的本机 TCP 端口。请保持 ApexShell 运行，按 Windows 提示登录。节点不可用时不会自动改为直连。
 
 ### 从其他客户端迁入
 

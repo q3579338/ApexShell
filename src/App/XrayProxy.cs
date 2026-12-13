@@ -15,6 +15,7 @@ namespace SshWorkbench.Desktop;
 internal sealed class XrayProxy : IDisposable
 {
     private readonly Process process;
+    internal int Port { get; }
     private readonly SafeFileHandle job;
 
     internal static string ResolveExecutable(string? customPath)
@@ -32,8 +33,9 @@ internal sealed class XrayProxy : IDisposable
             throw new IOException(Ui.T("无法打开内置 VLESS 组件，请检查便携包是否完整。"));
     }
 
-    private XrayProxy(ProcessStartInfo start)
+    private XrayProxy(ProcessStartInfo start, int port)
     {
+        Port = port;
         job = CreateJobObject(IntPtr.Zero, null);
         if (job.IsInvalid) { job.Dispose(); throw new Win32Exception(Marshal.GetLastWin32Error()); }
         var limits = new JobLimits { Basic = new BasicLimits { Flags = 0x2000 } }; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -70,20 +72,9 @@ internal sealed class XrayProxy : IDisposable
         };
         token.ThrowIfCancellationRequested();
         reserved.Stop();
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
-            WorkingDirectory = Path.GetDirectoryName(executable)!, RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false), RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList = { "run", "-format", "json", "-config", "stdin:" }
-        };
-        var proxy = new XrayProxy(start);
+        var proxy = await LaunchAsync(executable, port, config, token);
         try
         {
-            proxy.process.BeginOutputReadLine();
-            proxy.process.BeginErrorReadLine();
-            await proxy.process.StandardInput.WriteAsync(JsonSerializer.Serialize(config).AsMemory(), token);
-            proxy.process.StandardInput.Close();
             using var ready = CancellationTokenSource.CreateLinkedTokenSource(token);
             ready.CancelAfter(TimeSpan.FromSeconds(10));
             while (true)
@@ -111,6 +102,89 @@ internal sealed class XrayProxy : IDisposable
         { proxy.Dispose(); throw new IOException(Ui.T("等待本机 Xray 启动超时。")); }
         catch { proxy.Dispose(); throw; }
     }
+
+    private static async Task<XrayProxy> LaunchAsync(string executable, int port, object config, CancellationToken token)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            WorkingDirectory = Path.GetDirectoryName(executable)!, RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false), RedirectStandardOutput = true, RedirectStandardError = true,
+            ArgumentList = { "run", "-format", "json", "-config", "stdin:" }
+        };
+        var proxy = new XrayProxy(start, port);
+        try
+        {
+            proxy.process.BeginOutputReadLine();
+            proxy.process.BeginErrorReadLine();
+            await proxy.process.StandardInput.WriteAsync(JsonSerializer.Serialize(config).AsMemory(), token);
+            proxy.process.StandardInput.Close();
+            return proxy;
+        }
+        catch { proxy.Dispose(); throw; }
+    }
+
+    // mstsc takes a host and port. Give each client a dedicated TCP endpoint with one fixed destination.
+    internal static async Task<XrayProxy> StartDesktopAsync(ServerProfile server, PortableVault? vault, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        server.ValidateForConnection();
+        if (server.Protocol != ProtocolKind.Rdp || server.Route is not { Kind: RouteKind.Vless } route)
+            throw new ArgumentException(Ui.T("请选择远程桌面连接。"));
+        var node = VlessNode.Load(route, vault);
+        string executable = ResolveExecutable(null);
+        ValidateExecutable(executable);
+        using var reservation = new TcpListener(IPAddress.Loopback, 0);
+        reservation.Start();
+        int port = ((IPEndPoint)reservation.LocalEndpoint).Port;
+        var config = new
+        {
+            log = new { loglevel = "none" },
+            inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "dokodemo-door",
+                settings = new { network = "tcp", address = ServerProfile.NormalizeHost(server.Host), port = server.Port } } },
+            outbounds = new[] { node.Outbound }
+        };
+        reservation.Stop();
+        var proxy = await LaunchAsync(executable, port, config, token);
+        try
+        {
+            using var ready = CancellationTokenSource.CreateLinkedTokenSource(token);
+            ready.CancelAfter(TimeSpan.FromSeconds(10));
+            do
+            {
+                await Task.Delay(40, ready.Token).ConfigureAwait(false);
+                if (proxy.process.HasExited) throw new IOException(Ui.T("无法载入 VLESS 节点，请核对分享链接。"));
+            } while (!OwnsDesktopPort(port, proxy.process.Id));
+            return proxy;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { proxy.Dispose(); throw new IOException(Ui.T("等待本机 Xray 启动超时。")); }
+        catch { proxy.Dispose(); throw; }
+    }
+
+    // Confirm the child won the port reservation race without opening a probe session on the RDP server.
+    private static bool OwnsDesktopPort(int port, int pid)
+    {
+        const int InsufficientBuffer = 122;
+        const int AF_INET = 2, OwnerPidListener = 3;
+        int size = 0;
+        int result = GetExtendedTcpTable(null, ref size, false, AF_INET, OwnerPidListener, 0);
+        if (result != InsufficientBuffer) throw new Win32Exception(result);
+        var table = new int[(size + 3) / 4];
+        result = GetExtendedTcpTable(table, ref size, false, AF_INET, OwnerPidListener, 0);
+        if (result == InsufficientBuffer) return false;
+        if (result != 0) throw new Win32Exception(result);
+        // MIB_TCPROW_OWNER_PID: state, local address/port, remote address/port, owner PID.
+        int networkPort = (ushort)IPAddress.HostToNetworkOrder((short)port);
+        for (int i = 1; i + 5 < table.Length && i <= table[0] * 6; i += 6)
+            if (table[i + 5] == pid && table[i + 1] == 0x0100007f && (table[i + 2] & 0xffff) == networkPort)
+                return true;
+        return false;
+    }
+
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetExtendedTcpTable([Out] int[]? table, ref int size, bool order,
+        int family, int tableClass, int reserved);
 
     public void Dispose() { job.Dispose(); process.Dispose(); }
 

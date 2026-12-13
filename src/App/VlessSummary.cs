@@ -69,9 +69,8 @@ internal sealed class VlessSummary : Border
         address.Text = host.Contains(':') ? $"[{host}]:{node.Route.Port}" : $"{host}:{node.Route.Port}";
         address.ToolTip = address.Text;
         notes.Text = string.IsNullOrWhiteSpace(node.Notes) ? "—" : node.Notes;
-        bool UsesNode(ServerProfile s) => s.Protocol == ProtocolKind.Ssh && s.Route == node.Route;
-        var names = draft.Servers.Where(UsesNode).Select(s => $"{s.Name}  ·  {s.Endpoint}")
-            .Concat(draft.DeletedServers.Where(UsesNode).Select(s => Ui.F($"{s.Name}  ·  {s.Endpoint}（回收站）")));
+        var names = draft.Servers.Where(node.IsUsedBy).Select(s => $"{s.Name}  ·  {s.Endpoint}")
+            .Concat(draft.DeletedServers.Where(node.IsUsedBy).Select(s => Ui.F($"{s.Name}  ·  {s.Endpoint}（回收站）")));
         related.Text = draft.VlessUsage(node) == 0 ? Ui.T("暂无关联服务器") : string.Join(Environment.NewLine, names);
         try
         {

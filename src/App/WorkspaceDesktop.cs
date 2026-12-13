@@ -61,7 +61,8 @@ internal sealed class WorkspaceDesktop : Window
     internal object Prepare(ServerProfile server, string password)
     {
         server.ValidateForConnection();
-        if (server.Protocol != ProtocolKind.Rdp || string.IsNullOrWhiteSpace(server.Username) || string.IsNullOrEmpty(password))
+        if (server.Protocol != ProtocolKind.Rdp || server.Route is { Kind: not RouteKind.Direct } ||
+            string.IsNullOrWhiteSpace(server.Username) || string.IsNullOrEmpty(password))
             throw new ArgumentException();
         UpdateLayout();
         control.CreateControl();

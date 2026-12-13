@@ -4,6 +4,8 @@ namespace SshWorkbench.Core;
 // Sharing uses the exact protected record. Two links to the same endpoint need not be the same node.
 public sealed record SavedVlessNode(string Name, RouteSettings Route, string Notes = "")
 {
+    public static bool Supports(ServerProfile? server) => server?.Protocol is ProtocolKind.Ssh or ProtocolKind.Rdp;
+    public bool IsUsedBy(ServerProfile server) => Supports(server) && server.Route == Route;
     public override string ToString() => Name;
 }
 
@@ -20,7 +22,7 @@ public sealed partial class Workspace
         var names = VlessNodes.Select(n => n.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var server in Servers)
         {
-            if (server.Protocol != ProtocolKind.Ssh || server.Route is not { } route || !IsNode(route) || !routes.Add(route)) continue;
+            if (!SavedVlessNode.Supports(server) || server.Route is not { } route || !IsNode(route) || !routes.Add(route)) continue;
             string host = route.Host.Contains(':') ? $"[{route.Host}]" : route.Host;
             string prefix = $"{host}:{route.Port}";
             string name = prefix;
@@ -64,7 +66,7 @@ public sealed partial class Workspace
         for (int i = 0; i < Servers.Count; i++)
         {
             var server = Servers[i];
-            if (server.Protocol != ProtocolKind.Ssh || !ids.Contains(server.Id) ||
+            if (!SavedVlessNode.Supports(server) || !ids.Contains(server.Id) ||
                 (server.Route == node.Route && !server.RequiresProxy)) continue;
             Servers[i] = server with { Route = node.Route, RequiresProxy = false };
             count++;
@@ -72,8 +74,7 @@ public sealed partial class Workspace
         return count;
     }
 
-    public int VlessUsage(SavedVlessNode node) => Servers.Concat(DeletedServers)
-        .Count(s => s.Protocol == ProtocolKind.Ssh && s.Route == node.Route);
+    public int VlessUsage(SavedVlessNode node) => Servers.Concat(DeletedServers).Count(node.IsUsedBy);
 
     public void ReplaceVlessNode(SavedVlessNode previous, SavedVlessNode replacement)
     {
@@ -84,7 +85,7 @@ public sealed partial class Workspace
         if (previous.Route == replacement.Route) return;
         foreach (var list in new[] { Servers, DeletedServers })
             for (int i = 0; i < list.Count; i++)
-                if (list[i].Protocol == ProtocolKind.Ssh && list[i].Route == previous.Route)
+                if (previous.IsUsedBy(list[i]))
                     list[i] = list[i] with { Route = replacement.Route };
     }
 }

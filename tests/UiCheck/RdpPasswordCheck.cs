@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Windows.Controls;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -99,6 +100,39 @@ internal static partial class Program
             profile with { Port = 3396 }, profile with { Username = "another" }, profile with { Protocol = ProtocolKind.Ssh } })
             if (credentials.Read(other) != null) throw new Exception("RDP credential leaked across identities.");
 
+        var node = store.Load().VlessNodes.First();
+        var viaNode = await Save(profile, w =>
+        {
+            w.Categories.SelectedIndex = 2;
+            w.UpdateLayout();
+            var mode = w.ProxyFields.Children.OfType<ComboBox>().Single();
+            if (!w.ProxyItem.IsVisible || mode.Items.Count != 2) throw new Exception("Wrong RDP routing options.");
+            mode.SelectedIndex = 1;
+            w.UpdateLayout();
+            var picker = Visuals<ComboBox>(w.ProxyFields).Single(c => c.Name == "VlessNodePicker");
+            picker.SelectedItem = node.Name;
+            if (!picker.IsVisible || !Equals(picker.SelectedItem, node.Name)) throw new Exception("RDP node picker unavailable.");
+        });
+        if (viaNode.Route != node.Route || credentials.Read(viaNode) != first)
+            throw new Exception("RDP node change lost the saved credential or route.");
+        viaNode = await Save(viaNode, w =>
+        {
+            if (w.Password.IsVisible || !w.RdpNodeInfo.IsVisible) throw new Exception("Incorrect proxied login fields.");
+            w.Notes.Text = "edited";
+        });
+        if (viaNode.Route != node.Route) throw new Exception("Editing lost the RDP node.");
+        foreach (var invalid in new[] { viaNode, profile with { Route = new(RouteKind.Socks5) } })
+        {
+            try { RemoteDesktop.Configuration(invalid); throw new Exception("Proxy silently exported as direct."); }
+            catch (ArgumentException) { }
+        }
+        profile = await Save(viaNode, w =>
+        {
+            w.Categories.SelectedIndex = 2;
+            w.ProxyFields.Children.OfType<ComboBox>().Single().SelectedIndex = 0;
+        });
+        if (profile.Route != null || credentials.Read(profile) != first) throw new Exception("Direct RDP restore failed.");
+        Console.WriteLine("PASS RDP editor selects, retains and clears shared VLESS while preserving the workspace password.");
         var unchanged = await Save(profile, w =>
         {
             if (!w.KeepHint.IsVisible) throw new Exception("Missing RDP blank-password retention hint.");

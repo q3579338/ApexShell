@@ -79,6 +79,8 @@ public sealed record ServerProfile(
         if (Username.Any(char.IsControl)) throw new ArgumentException(CoreMessages.T("用户名包含无效字符。"));
         if (Protocol == ProtocolKind.Rdp)
         {
+            if (Route is { Kind: not (RouteKind.Direct or RouteKind.Vless) })
+                throw new ArgumentException(CoreMessages.T("远程桌面仅支持直连或 VLESS，请重新选择。"));
             RdpDisplay?.Validate();
             return;
         }

@@ -54,6 +54,14 @@ internal static partial class Program
         var savedWorkspace = store.Load();
         var second = profile with { Id = Guid.NewGuid(), Name = "Second", Route = null };
         savedWorkspace.Servers.Add(second);
+        using var left = new TcpListener(IPAddress.Loopback, 0);
+        using var right = new TcpListener(IPAddress.Loopback, 0);
+        left.Start();
+        right.Start();
+        var desktop = new ServerProfile(Guid.NewGuid(), "Desktop", "127.0.0.1", ((IPEndPoint)left.LocalEndpoint).Port,
+            "left", Protocol: ProtocolKind.Rdp, RdpDisplay: new(1440, 900));
+        var another = desktop with { Id = Guid.NewGuid(), Name = "Another", Username = "right", Port = ((IPEndPoint)right.LocalEndpoint).Port };
+        savedWorkspace.Servers.AddRange([desktop, another]);
         store.Save(savedWorkspace);
         var chooser = new MainWindow(store, vault) { ShowActivated = false, ShowInTaskbar = false };
         chooser.Show();
@@ -65,9 +73,13 @@ internal static partial class Program
             var tree = chooser.ServerTree;
             var rows = tree.Items.OfType<ServerTreeNode>().Where(n => n.Server != null)
                 .Select(n => (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(n)).ToArray();
-            if (rows.Length != 2) throw new Exception("Wrong number of VLESS test targets.");
+            if (rows.Length != 4) throw new Exception("Wrong number of VLESS test targets.");
+            chooser.SelectRow(rows.Single(r => ((ServerTreeNode)r.DataContext).Server?.Id == desktop.Id), ModifierKeys.None);
+            if (!chooser.MenuVless.IsEnabled) throw new Exception("RDP node assignment disabled.");
             chooser.SelectRow(rows[0], ModifierKeys.None);
-            chooser.SelectRow(rows[1], ModifierKeys.Shift);
+            chooser.SelectRow(rows[^1], ModifierKeys.Shift);
+            if (!chooser.MenuVless.IsEnabled || !chooser.MenuVless.Header.Equals(Ui.F($"为 {4} 条连接设置 VLESS…")))
+                throw new Exception("Mixed RDP/SSH node assignment count mismatch.");
             var assign = NextDialog<Window>(manager, Ui.T("设置 VLESS 节点"), dialog =>
             {
                 var list = Visuals<ListBox>(dialog).Single();
@@ -83,8 +95,10 @@ internal static partial class Program
         savedWorkspace = store.Load();
         var savedProfile = savedWorkspace.Servers.Single(s => s.Id == profile.Id);
         var savedSecond = savedWorkspace.Servers.Single(s => s.Id == second.Id);
-        if (savedSecond.Route != savedProfile.Route || savedWorkspace.VlessNodes.Count != 1)
-            throw new Exception("Two saved profiles did not share the same route.");
+        desktop = savedWorkspace.Servers.Single(s => s.Id == desktop.Id);
+        another = savedWorkspace.Servers.Single(s => s.Id == another.Id);
+        if (savedWorkspace.Servers.Any(s => s.Route != route) || savedWorkspace.VlessNodes.Count != 1)
+            throw new Exception("Mixed SSH and RDP profiles did not share the same route.");
         if (JsonSerializer.Serialize(savedWorkspace).Contains(id, StringComparison.OrdinalIgnoreCase) || savedProfile.Route?.ProtectedNode == null)
             throw new Exception("Proxy credentials were stored as cleartext.");
         if (!string.IsNullOrEmpty(new LocalTools(store.DirectoryPath).Preferences.XrayPath))
@@ -95,15 +109,15 @@ internal static partial class Program
         window.Show();
         try
         {
-            // This test listener only forwards to the ephemeral SSH fixture on the same computer.
+            // This test listener only forwards to the ephemeral SSH and desktop fixtures on the same computer.
             await WriteConfig(upstream, new
             {
                 log = new { loglevel = "none" },
                 inbounds = new[] { new { listen = "127.0.0.1", port = proxyPort, protocol = "vless",
                     settings = new { clients = new[] { new { id } }, decryption = "none" } } },
                 outbounds = new[] { new { protocol = "freedom", settings = new {
-                    redirect = $"127.0.0.1:{sshPort}",
-                    finalRules = new object[] { new { action = "allow", network = "tcp", ip = new[] { "127.0.0.1/32" }, port = sshPort }, new { action = "block" } }
+                    finalRules = new object[] { new { action = "allow", network = "tcp", ip = new[] { "127.0.0.1/32" },
+                        port = $"{sshPort},{desktop.Port},{another.Port}" }, new { action = "block" } }
                 } } }
             });
             var connect = window.Dispatcher.InvokeAsync<Task>(() => window.OpenServerAsync(savedProfile)).Task.Unwrap();
@@ -121,8 +135,7 @@ internal static partial class Program
             Console.WriteLine("PASS two simultaneous loopback SSH/SFTP profiles reuse one encrypted VLESS node after reopening.");
             other.Pane.Disconnect();
             tab.Pane.Disconnect();
-            upstream.Kill();
-            await upstream.WaitForExitAsync();
+            await CheckDesktopNodeAsync(window, desktop, another, left, right, upstream, () => StartCore(bundled, true));
             await tab.Pane.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(18));
             if (tab.Pane.ActiveShell != null) throw new Exception("An unavailable proxy fell back to a direct SSH connection.");
             Console.WriteLine("PASS bundled Xray selected with unset, missing, and existing legacy paths; raw/TLS, WS/TLS, gRPC/TLS, XHTTP/TLS and REALITY/Vision configurations validated.");

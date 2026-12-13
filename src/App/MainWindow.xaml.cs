@@ -153,12 +153,12 @@ public partial class MainWindow : Window
         int connections = markedNodes.Count(n => n.Server != null && !n.IsDeleted);
         MenuConnect.Header = connections > 1 ? Ui.F($"打开选中的 {connections} 条连接") : Ui.T("打开连接");
         MenuConnect.IsEnabled = connections > 0 && !openingMarked && !importing;
-        MenuWorkspaceDesktop.Visibility = current is { IsDeleted: false, Server.Protocol: ProtocolKind.Rdp } &&
+        MenuWorkspaceDesktop.Visibility = current is { IsDeleted: false, Server: { Protocol: ProtocolKind.Rdp, RequiresProxy: false, Route: null or { Kind: RouteKind.Direct } } } &&
             credentials is PortableCredentials ? Visibility.Visible : Visibility.Collapsed;
         MenuWorkspaceDesktop.IsEnabled = MenuConnect.IsEnabled && MenuWorkspaceDesktop.Visibility == Visibility.Visible;
-        int ssh = markedNodes.Count(n => !n.IsDeleted && n.Server?.Protocol == ProtocolKind.Ssh);
-        MenuVless.IsEnabled = ssh > 0 && !importing && !openingMarked;
-        MenuVless.Header = ssh > 1 ? Ui.F($"为 {ssh} 条 SSH 连接设置 VLESS…") : Ui.T("设置 VLESS 节点…");
+        int eligible = markedNodes.Count(n => !n.IsDeleted && SavedVlessNode.Supports(n.Server));
+        MenuVless.IsEnabled = eligible > 0 && !importing && !openingMarked;
+        MenuVless.Header = eligible > 1 ? Ui.F($"为 {eligible} 条连接设置 VLESS…") : Ui.T("设置 VLESS 节点…");
         MenuEdit.IsEnabled = current is not null && !removed && !importing;
         MenuRemove.IsEnabled = !importing && markedNodes.Any(n => !n.IsDeleted);
         int activeCount = markedNodes.Count(n => !n.IsDeleted);
@@ -182,7 +182,7 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             var row = ConnectionGrid.SelectedItem as ConnectionRow ?? (ConnectionRow)ConnectionGrid.Items[0];
-            await OpenServerAsync(row.Server);
+            await OpenDirectoryRowAsync(row);
         }
     }
 
@@ -326,14 +326,19 @@ public partial class MainWindow : Window
 
     private void TreeMenuOpened(object sender, RoutedEventArgs e) => UpdateActions();
 
+    // The modeless manager may have changed a route while a quick search result was visible.
+    internal Task OpenDirectoryRowAsync(ConnectionRow row) =>
+        OpenServerAsync(workspace.Servers.Find(s => s.Id == row.Server.Id));
+
     private async void DirectoryConnectClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ConnectionRow row }) await OpenServerAsync(row.Server);
+        if (sender is Button { DataContext: ConnectionRow row }) await OpenDirectoryRowAsync(row);
     }
 
     private void DirectoryEditClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ConnectionRow row }) EditServer(row.Server);
+        if (sender is Button { DataContext: ConnectionRow row } &&
+            workspace.Servers.Find(s => s.Id == row.Server.Id) is { } current) EditServer(current);
     }
 
     private async void DirectoryDoubleClick(object sender, MouseButtonEventArgs e)
@@ -342,14 +347,14 @@ public partial class MainWindow : Window
         if (e.OriginalSource is not DependencyObject source ||
             ItemsControl.ContainerFromElement(ConnectionGrid, source) is not DataGridRow { Item: ConnectionRow row }) return;
         e.Handled = true;
-        await OpenServerAsync(row.Server);
+        await OpenDirectoryRowAsync(row);
     }
 
     private async void DirectoryKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || ConnectionGrid.SelectedItem is not ConnectionRow row) return;
         e.Handled = true;
-        await OpenServerAsync(row.Server);
+        await OpenDirectoryRowAsync(row);
     }
 
     private void ShowDirectory()
@@ -443,14 +448,36 @@ public partial class MainWindow : Window
             ShowError(Ui.T("无法读取工作区凭据"), ex);
             return;
         }
+        var expected = previous;
+        Dialogs.VlessPickerUpdate? ManageNodes(Window owner, SavedVlessNode? selected)
+        {
+            if (expected != null && workspace.Servers.Find(s => s.Id == expected.Id) != expected)
+            {
+                MessageBox.Show(owner, Ui.T("连接已在其他窗口更改，请重新选择。"), Ui.T("编辑连接"));
+                return null;
+            }
+            var result = ManageVlessFromEditor(owner, selected);
+            // Node edits are committed independently of the enclosing editor.
+            if (result != null && previous != null) expected = workspace.Servers.Find(s => s.Id == previous.Id);
+            return result;
+        }
         var edit = Dialogs.EditServer(DialogOwner, previous, GroupChoices(), SelectedGroup, workspace.Servers, store.Vault,
             CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id),
-            savedNodes: workspace.VlessNodes, manageNodes: ManageVlessFromEditor, hasRdpPassword: hasRdpPassword);
+            savedNodes: workspace.VlessNodes, manageNodes: ManageNodes, hasRdpPassword: hasRdpPassword);
         if (edit is null) return;
         var updated = edit.Profile;
         var next = workspace.Copy();
         if (previous is null) next.Servers.Add(updated);
-        else next.Servers[next.Servers.FindIndex(x => x.Id == previous.Id)] = updated;
+        else
+        {
+            int index = next.Servers.FindIndex(x => x.Id == previous.Id);
+            if (index < 0 || next.Servers[index] != expected)
+            {
+                MessageBox.Show(DialogOwner, Ui.T("连接已在其他窗口更改，请重新选择。"), Ui.T("编辑连接"));
+                return;
+            }
+            next.Servers[index] = updated;
+        }
         if (!Commit(next, Ui.F($"已保存连接「{updated.Name}」，下次连接时生效。"))) return;
         if (edit.Password is { Length: > 0 } password)
         {
@@ -771,6 +798,8 @@ public partial class MainWindow : Window
         finally { openingMarked = false; UpdateActions(); }
     }
 
+    private readonly CancellationTokenSource pendingDesktops = new();
+    internal Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process?> StartProxiedDesktop { get; set; } = System.Diagnostics.Process.Start;
     internal Action<ServerProfile, string> OpenSystemDesktop { get; set; } = RemoteDesktop.Open;
     internal Func<ServerProfile, string, bool> OpenWorkspaceDesktop { get; set; } = WorkspaceDesktop.TryOpen;
 
@@ -793,7 +822,8 @@ public partial class MainWindow : Window
             if (server is null) return;
             server.ValidateForConnection();
             string? password = null;
-            if (useWorkspacePassword)
+            bool viaNode = server.Protocol == ProtocolKind.Rdp && server.Route?.Kind == RouteKind.Vless;
+            if (useWorkspacePassword && !viaNode)
             {
                 if (server.Protocol != ProtocolKind.Rdp || credentials is not PortableCredentials vault) return;
                 password = vault.Read(server);
@@ -807,7 +837,14 @@ public partial class MainWindow : Window
             if (manager is not null && CloseOnConnect.IsChecked == true) manager.Close();
             if (server.Protocol == ProtocolKind.Rdp)
             {
-                if (password == null)
+                if (viaNode)
+                {
+                    AppStatus.Text = Ui.F($"正在启动 VLESS · {server.Name}");
+                    await RemoteDesktop.OpenViaNodeAsync(server, store.DirectoryPath, store.Vault,
+                        StartProxiedDesktop, pendingDesktops.Token);
+                    if (exiting) return;
+                }
+                else if (password == null)
                     OpenSystemDesktop(server, store.DirectoryPath);
                 else if (!OpenWorkspaceDesktop(server, password))
                 {
@@ -817,7 +854,8 @@ public partial class MainWindow : Window
                     OpenSystemDesktop(server, store.DirectoryPath);
                 }
                 RecordVisit(server);
-                AppStatus.Text = Ui.F($"已打开 Windows 远程桌面 · {server.Name}");
+                AppStatus.Text = viaNode ? Ui.F($"已打开 Windows 远程桌面 · {server.Name} · VLESS")
+                    : Ui.F($"已打开 Windows 远程桌面 · {server.Name}");
                 return;
             }
             var pane = added == null ? CreateSession(server) : AddSession(server, added);
@@ -831,9 +869,10 @@ public partial class MainWindow : Window
                     SessionTabs.SelectedItem is SessionTab current && current.Pane == pane) SessionTabs.SelectedItem = prior;
             }
         }
+        catch (OperationCanceledException) when (exiting) { }
         catch (Exception error) when (error is ArgumentException or Win32Exception or IOException or UnauthorizedAccessException
             or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
-        { ShowError(Ui.T("无法打开连接"), error); }
+        { if (!exiting) ShowError(Ui.T("无法打开连接"), error); }
     }
 
     private SessionPane CreateSession(ServerProfile server) => AddSession(server, null);
@@ -966,8 +1005,11 @@ public partial class MainWindow : Window
             { ShowError(Ui.T("托盘暂不可用，窗口已保留"), ex); }
             return;
         }
-        if ((tools.Preferences.ConfirmClose || sessions.Concat(detached).Any(x => x.Pane.HasPendingTransfers)) &&
-            MessageBox.Show(DialogOwner, Ui.T("退出会关闭当前 SSH 会话和文件传输。"), Ui.T("退出 ApexShell"),
+        bool closesDesktops = group.Windows.Count == 1 && RemoteDesktop.HasActiveTunnels;
+        if ((closesDesktops || tools.Preferences.ConfirmClose || sessions.Concat(detached).Any(x => x.Pane.HasPendingTransfers)) &&
+            MessageBox.Show(DialogOwner, closesDesktops
+                ? Ui.T("退出会断开通过 VLESS 连接的远程桌面，并关闭当前 SSH 会话和文件传输。")
+                : Ui.T("退出会关闭当前 SSH 会话和文件传输。"), Ui.T("退出 ApexShell"),
                 MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
         {
             e.Cancel = true;
@@ -976,6 +1018,8 @@ public partial class MainWindow : Window
         SaveWorkSessionOnExit();
         SavePlacement();
         exiting = true;
+        pendingDesktops.Cancel();
+        pendingDesktops.Dispose();
         ToolsPopup.IsOpen = false;
         managerWindow?.Close();
         tools.AppearanceChanged -= RefreshShortcutHints;
