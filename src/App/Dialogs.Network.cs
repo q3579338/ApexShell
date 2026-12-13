@@ -37,7 +37,8 @@ internal static partial class Dialogs
         public override string ToString() => Label;
     }
 
-    private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read, Action<bool> SetRdp);
+    private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read, Action<bool> SetRdp,
+        ComboBox Picker, Action<ServerEditor, bool> ShowInline);
 
     private static NetworkFields BuildNetwork(Window dialog, StackPanel panel, StackPanel tunnels, NetworkChoice choice,
         IReadOnlyList<ServerProfile> hosts, PortableVault? vault, IReadOnlyList<SavedVlessNode>? savedNodes, bool forceRelay = false,
@@ -96,9 +97,22 @@ internal static partial class Dialogs
         pickerRow.Children.Add(picker);
         var pickerLabel = Ui.T("选择 VLESS 节点");
         AutomationProperties.SetName(picker, pickerLabel);
-        AddField(nodeBox, pickerLabel, pickerRow);
-        var nodeLink = new PasswordBox { MaxLength = 16384 };
-        AddField(nodeBox, Ui.T("VLESS 分享链接"), nodeLink);
+        var detailPicker = new Border { Child = pickerRow };
+        AddField(nodeBox, pickerLabel, detailPicker);
+        var nodeLink = new PasswordBox { MaxLength = 16384, ToolTip = Ui.T("VLESS 分享链接") };
+        AutomationProperties.SetName(nodeLink, Ui.T("VLESS 分享链接"));
+        var detailLink = new Border { Child = nodeLink };
+        AddField(nodeBox, Ui.T("VLESS 分享链接"), detailLink);
+
+        // Both pages share the same controls, including any unsubmitted masked link.
+        void ShowInline(ServerEditor editor, bool inline)
+        {
+            if (inline == (editor.InlineNode.Child != null)) return;
+            (inline ? detailPicker : editor.InlineNode).Child = null;
+            (inline ? detailLink : editor.InlineLink).Child = null;
+            (inline ? editor.InlineNode : detailPicker).Child = pickerRow;
+            (inline ? editor.InlineLink : detailLink).Child = nodeLink;
+        }
         var pasteHint = Ui.T("粘贴 vless:// 分享链接。保存后，其他连接可以直接选择这个节点。");
         var nodeHint = Hint(pasteHint, "SecondaryBrush");
         nodeBox.Children.Add(nodeHint);
@@ -203,7 +217,7 @@ internal static partial class Dialogs
             if (rules.GroupBy(x => (x.Port, x.Remote)).Any(x => x.Count() > 1)) throw new DuplicateListenerException();
             return new NetworkChoice(route, rules.Count == 0 ? null : rules.ToArray());
         }
-        return new(mode, nodeLink, Read, SetRdp);
+        return new(mode, nodeLink, Read, SetRdp, picker, ShowInline);
     }
 
     private static PortMapping? AskMapping(Window owner)

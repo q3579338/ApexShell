@@ -128,16 +128,39 @@ internal static partial class Dialogs
         var network = BuildNetwork(w, w.ProxyFields, w.TunnelFields, new(original?.Route, original?.Forwards), jumps, vault,
             savedNodes, manageNodes: manageNodes);
         network.SetRdp(w.Protocol.SelectedIndex == 1);
+        RouteKind lastProxy = RouteKind.Vless;
+        void UpdateInline()
+        {
+            var mode = network.Mode.SelectedItem as NetworkMode;
+            bool enabled = mode is { Kind: not RouteKind.Direct };
+            bool vless = mode?.Kind == RouteKind.Vless;
+            if (enabled) lastProxy = mode!.Kind;
+            w.UseProxy.IsChecked = enabled;
+            w.InlineProxy.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            w.InlineNodeRow.Visibility = vless ? Visibility.Visible : Visibility.Collapsed;
+            w.InlineLinkRow.Visibility = vless && network.Picker.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            w.OtherProxy.Visibility = enabled && !vless ? Visibility.Visible : Visibility.Collapsed;
+            w.OtherProxy.Text = mode?.Label ?? "";
+            network.ShowInline(w, vless && w.Categories.SelectedIndex == 0);
+        }
+        w.Categories.SelectionChanged += (_, _) => UpdateInline();
+        network.Picker.SelectionChanged += (_, _) => UpdateInline();
         w.UseProxy.Click += (_, _) =>
         {
-            if (w.UseProxy.IsChecked != true) { network.Mode.SelectedValue = RouteKind.Direct; return; }
+            var kind = network.Mode.Items.OfType<NetworkMode>().Any(m => m.Kind == lastProxy)
+                ? lastProxy : RouteKind.Vless;
+            network.Mode.SelectedValue = w.UseProxy.IsChecked == true ? kind : RouteKind.Direct;
+            w.Error.Text = "";
+            if (w.UseProxy.IsChecked == true) w.InlineProxy.BringIntoView();
+        };
+        w.ProxyDetails.Click += (_, _) =>
+        {
             w.Categories.SelectedIndex = 2;
-            if (network.Mode.SelectedIndex <= 0) network.Mode.SelectedValue = RouteKind.Vless;
             network.Mode.Focus();
         };
 
         bool Direct() => network.Mode.SelectedItem is NetworkMode { Kind: RouteKind.Direct };
-        bool CanSaveRdpPassword() => vault != null && w.Protocol.SelectedIndex == 1 && Direct();
+        bool CanSaveRdpPassword() => vault != null && w.Protocol.SelectedIndex == 1;
         bool HasSavedRdpPassword() => CanSaveRdpPassword() && hasRdpPassword &&
             original is { Protocol: ProtocolKind.Rdp } &&
             original.Host.Equals(w.Host.Text.Trim().TrimStart('[').TrimEnd(']'), StringComparison.OrdinalIgnoreCase) &&
@@ -157,14 +180,15 @@ internal static partial class Dialogs
             var ssh = rdp ? Visibility.Collapsed : Visibility.Visible;
             w.Auth.Visibility = w.MethodLabel.Visibility = w.SshAdvanced.Visibility = w.KeyLabel.Visibility = w.KeyRow.Visibility = ssh;
             w.TerminalItem.Visibility = w.TunnelItem.Visibility = ssh;
-            w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
+            UpdateInline();
             w.ConfirmDirect.Visibility = original?.RequiresProxy == true && Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpDisplayPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
             w.DesktopInfo.Visibility = rdp && Direct() && vault == null ? Visibility.Visible : Visibility.Collapsed;
-            w.RdpPasswordInfo.Visibility = CanSaveRdpPassword() ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpPasswordInfo.Visibility = CanSaveRdpPassword() && Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpNodeInfo.Visibility = rdp && !Direct() ? Visibility.Visible : Visibility.Collapsed;
             w.RdpNodeInfo.Text = network.Mode.SelectedIndex < 0 ? Ui.T("远程桌面仅支持直连或 VLESS 节点，请选择连接方式。")
-                : Ui.T("通过 VLESS 节点连接时，登录由 Windows 远程桌面处理。工作区密码将保留，仅供直连使用。");
+                : vault == null ? Ui.T("登录凭据由 Windows 远程桌面管理。")
+                : Ui.T("代理连接由 Windows 提示登录。\n工作区密码仅用于直连。");
             w.KeyRow.IsEnabled = key;
             bool showPassword = rdp ? CanSaveRdpPassword() : !key;
             bool savedRdp = HasSavedRdpPassword();
@@ -241,7 +265,12 @@ internal static partial class Dialogs
             }
             catch (Exception ex) when (ex is ArgumentException or CryptographicException or NotSupportedException)
             {
-                w.Categories.SelectedIndex = ex is DuplicateListenerException ? 3 : page;
+                if (page == 2 && w.InlineLinkRow.IsVisible && ex is not DuplicateListenerException)
+                {
+                    network.Link.Focus();
+                    w.InlineLinkRow.BringIntoView();
+                }
+                else w.Categories.SelectedIndex = ex is DuplicateListenerException ? 3 : page;
                 w.Error.Text = ex.Message;
             }
         };

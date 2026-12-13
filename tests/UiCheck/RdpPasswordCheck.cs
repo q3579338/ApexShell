@@ -9,7 +9,7 @@ using SshWorkbench.Desktop;
 
 internal static partial class Program
 {
-    private static async Task CheckRdpPassword(MainWindow owner, WorkspaceStore store, PortableCredentials credentials, string data)
+    private static async Task CheckRdpPassword(MainWindow owner, WorkspaceStore store, PortableCredentials credentials, string data, string destination)
     {
         const string host = "rdp-auth.invalid";
         const string user = @"LAB\demo";
@@ -103,24 +103,44 @@ internal static partial class Program
         var node = store.Load().VlessNodes.First();
         var viaNode = await Save(profile, w =>
         {
-            w.Categories.SelectedIndex = 2;
-            w.UpdateLayout();
-            var mode = w.ProxyFields.Children.OfType<ComboBox>().Single();
-            if (!w.ProxyItem.IsVisible || mode.Items.Count != 2) throw new Exception("Wrong RDP routing options.");
-            mode.SelectedIndex = 1;
-            w.UpdateLayout();
-            var picker = Visuals<ComboBox>(w.ProxyFields).Single(c => c.Name == "VlessNodePicker");
+            ToggleProxy(w);
+            Capture(w, Path.Combine(destination, "rdp-inline-new.png"));
+            if (!w.Password.IsVisible || !w.KeepHint.IsVisible || !w.RdpNodeInfo.IsVisible)
+                throw new Exception("Turning on VLESS hid saved password status.");
+            var picker = Visuals<ComboBox>(w.InlineProxy).Single(c => c.Name == "VlessNodePicker");
             picker.SelectedItem = node.Name;
             if (!picker.IsVisible || !Equals(picker.SelectedItem, node.Name)) throw new Exception("RDP node picker unavailable.");
+            ToggleProxy(w);
+            ToggleProxy(w);
+            if (w.InlineLinkRow.IsVisible || !Equals(picker.SelectedItem, node.Name))
+                throw new Exception("Toggling discarded the selected RDP node.");
+            Capture(w, Path.Combine(destination, "rdp-inline.png"));
+            Press(w.ProxyDetails);
+            w.UpdateLayout();
+            var mode = w.ProxyFields.Children.OfType<ComboBox>().Single();
+            if (!w.ProxyItem.IsVisible || mode.Items.Count != 2 || !picker.IsVisible || picker.SelectedIndex < 1)
+                throw new Exception("Wrong RDP routing options.");
         });
         if (viaNode.Route != node.Route || credentials.Read(viaNode) != first)
             throw new Exception("RDP node change lost the saved credential or route.");
         viaNode = await Save(viaNode, w =>
         {
-            if (w.Password.IsVisible || !w.RdpNodeInfo.IsVisible) throw new Exception("Incorrect proxied login fields.");
+            if (!w.Password.IsVisible || !w.RdpNodeInfo.IsVisible || !w.KeepHint.IsVisible)
+                throw new Exception("Incorrect proxied login fields.");
             w.Notes.Text = "edited";
         });
-        if (viaNode.Route != node.Route) throw new Exception("Editing lost the RDP node.");
+        if (viaNode.Route != node.Route || credentials.Read(viaNode) != first) throw new Exception("Editing lost the RDP node or password.");
+        viaNode = await Save(viaNode, w =>
+        {
+            ToggleProxy(w);
+            w.Password.Password = replacement;
+            ToggleProxy(w);
+            if (!w.Password.IsVisible || w.Password.Password != replacement) throw new Exception("RDP proxy lost typed input.");
+        });
+        if (credentials.Read(viaNode) != replacement || viaNode.Route != node.Route)
+            throw new Exception("RDP proxy did not retain the new workspace password.");
+        viaNode = await Save(viaNode, w => w.Password.Password = first);
+        Console.WriteLine("PASS inline SSH/RDP proxy selection, invalid and pending link, explicit details, saved and typed RDP passwords.");
         foreach (var invalid in new[] { viaNode, profile with { Route = new(RouteKind.Socks5) } })
         {
             try { RemoteDesktop.Configuration(invalid); throw new Exception("Proxy silently exported as direct."); }

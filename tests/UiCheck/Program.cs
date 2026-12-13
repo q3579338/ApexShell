@@ -100,6 +100,7 @@ internal static partial class Program
                 firstRun.Show();
                 if (Environment.GetEnvironmentVariable("APEXSHELL_VLESS_CHECK") == "1")
                 {
+                    await CheckServerEditor(data, destination);
                     await CheckVlessLibrary(data);
                     await CheckVlessDetails(data, destination);
                     firstRun.Close();

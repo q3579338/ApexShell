@@ -8,6 +8,15 @@ using SshWorkbench.Desktop;
 
 internal static partial class Program
 {
+    private static void ToggleProxy(ServerEditor w)
+    {
+        w.UseProxy.IsChecked = w.UseProxy.IsChecked != true;
+        w.UseProxy.RaiseEvent(new System.Windows.RoutedEventArgs(CheckBox.ClickEvent, w.UseProxy));
+        w.UpdateLayout();
+        if (w.Categories.SelectedIndex != 0 || w.InlineProxy.IsVisible != w.UseProxy.IsChecked)
+            throw new Exception("Proxy toggle changed pages or failed to expand inline.");
+    }
+
     private static async Task CheckServerEditor(string data, string destination)
     {
         if (JsonSerializer.Deserialize<ServerProfile>("""{"Host":"example.invalid"}""")?.EnableExecChannel != true)
@@ -29,9 +38,28 @@ internal static partial class Program
                 w.Password.Password = secret;
                 w.Exec.IsChecked = false;
                 w.Categories.SelectedIndex = 2;
-                w.ProxyFields.Children.OfType<ComboBox>().Single().SelectedIndex = (int)RouteKind.Vless;
+                var mode = w.ProxyFields.Children.OfType<ComboBox>().Single();
+                mode.SelectedValue = RouteKind.Socks5;
+                w.Categories.SelectedIndex = 0;
+                ToggleProxy(w);
+                ToggleProxy(w);
+                if (mode.SelectedValue is not RouteKind.Socks5 || !w.OtherProxy.IsVisible)
+                    throw new Exception("Disabling and restoring a SOCKS route replaced the original proxy type.");
+                mode.SelectedValue = RouteKind.Vless;
+                ToggleProxy(w);
+                ToggleProxy(w);
+                var link = Visuals<PasswordBox>(w.InlineProxy).Single();
+                Capture(w, Path.Combine(destination, "ssh-inline.png"));
+                if (!link.IsVisible || w.Password.Password != secret) throw new Exception("SSH inline link missing.");
+                Press(w.Accept);
+                if (!w.IsVisible || w.Categories.SelectedIndex != 0 || w.Error.Text.Length == 0)
+                    throw new Exception("Invalid inline link changed the SSH page.");
+                link.Password = $"vless://{Guid.NewGuid():D}@example.invalid:1234?security=none&type=tcp";
+                Press(w.ProxyDetails);
                 w.UpdateLayout();
-                Visuals<PasswordBox>(w.ProxyFields).Single().Password = $"vless://{Guid.NewGuid():D}@example.invalid:1234?security=none&type=tcp";
+                if (w.Categories.SelectedIndex != 2 || Visuals<PasswordBox>(w.ProxyFields).Single() != link)
+                    throw new Exception("Proxy details lost the inline draft.");
+                w.Categories.SelectedIndex = 0;
                 Press(w.Accept);
                 if (w.IsVisible) throw new Exception("Save failed: " + w.Error.Text);
             });
@@ -73,7 +101,7 @@ internal static partial class Program
             Console.WriteLine("PASS RDP to SSH on an unchanged custom port preserved the newly saved password.");
             Console.WriteLine("PASS classic server editor persisted notes, protected password, VLESS and Exec preference. Blank edit preserved credentials and route, legacy monitoring remains enabled.");
             await CheckRdpDisplay(owner, store, destination);
-            await CheckRdpPassword(owner, store, credentials, data);
+            await CheckRdpPassword(owner, store, credentials, data, destination);
         }
         finally { owner.Close(); }
     }
