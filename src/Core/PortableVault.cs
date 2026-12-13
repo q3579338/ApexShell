@@ -250,6 +250,18 @@ public sealed class PortableCredentials(string directory, PortableVault vault) :
         }
     }
 
+    internal void ForgetExpired(IReadOnlySet<Guid> ids)
+    {
+        lock (gate)
+        {
+            var entries = Load();
+            var removed = entries.Keys.Where(key => key.Length > 32 && key[32] == '/' &&
+                Guid.TryParseExact(key.AsSpan(0, 32), "N", out var id) && ids.Contains(id)).ToArray();
+            foreach (var key in removed) entries.Remove(key);
+            if (removed.Length != 0) JsonFile.Write(path, entries, vault);
+        }
+    }
+
     public void Forget(ServerProfile server)
     {
         lock (gate)

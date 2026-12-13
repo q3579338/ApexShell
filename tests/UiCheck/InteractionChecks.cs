@@ -65,16 +65,7 @@ internal static partial class Program
         window.SelectRow(Row(removed[1]), ModifierKeys.Shift);
         window.MenuRestore.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, window.MenuRestore));
         if (store.Load().DeletedServers.Count != 0 || store.Load().Servers.Count != 26) throw new Exception("Bulk restore failed.");
-        var parent = new ServerGroup(Guid.NewGuid(), "父");
-        var child = new ServerGroup(Guid.NewGuid(), "子", parent.Id);
-        var keep = new ServerGroup(Guid.NewGuid(), "保留", child.Id);
-        var host = new ServerProfile(Guid.NewGuid(), "样例", "192.0.2.1", 22, "demo", child.Id);
-        var nested = new Workspace { Groups = [child, keep, parent], Servers = [host] };
-        var groupIds = new[] { parent.Id, child.Id }.ToHashSet();
-        nested.MoveToDeleted(new HashSet<Guid>(), groupIds);
-        if (nested.Groups.Single().ParentId != null || nested.Servers.Single().GroupId != null ||
-            nested.RestoreDeleted(new HashSet<Guid>(), groupIds) != 2 || nested.Groups.Single(g => g.Id == child.Id).ParentId != parent.Id)
-            throw new Exception("Nested multi-group deletion or restore failed.");
+        CheckGroupTrash(window, tree, store);
         tree.UpdateLayout();
         var beforeCopy = store.Load();
         var originals = tree.Items.Cast<ServerTreeNode>().Where(n => n.Server != null && !n.IsDeleted).Take(2).ToArray();

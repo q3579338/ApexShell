@@ -113,7 +113,7 @@ public partial class MainWindow : Window
             ServerTree.ItemsSource = directory.Roots;
         }
         NoManagerMatches.Text = directory.Roots.Count > 0 ? "" : workspace.Servers.Count == 0 ? Ui.T("暂无连接") : Ui.T("没有匹配的连接");
-        ExpandButton.IsEnabled = CollapseButton.IsEnabled = directory.Roots.Any(n => n.IsGroup && !n.IsDeleted);
+        ExpandButton.IsEnabled = CollapseButton.IsEnabled = directory.Roots.Any(n => n.IsGroup);
         InventoryStatus.Text = Ui.F($"{workspace.Servers.Count} 条连接　·　{workspace.Groups.Count} 个分组");
         bool quickSearchEmpty = SearchBox.Text.Length == 0;
         SearchHint.Visibility = quickSearchEmpty ? Visibility.Visible : Visibility.Collapsed;
@@ -493,21 +493,32 @@ public partial class MainWindow : Window
         if (importing) return;
         var selected = markedNodes.Where(n => !n.IsDeleted).ToArray();
         if (selected.Length == 0) return;
-        var servers = selected.Select(n => n.Server).OfType<ServerProfile>().ToArray();
-        var groups = selected.Select(n => n.Group).OfType<ServerGroup>().ToArray();
+        var original = workspace;
+        var next = original.Copy();
+        next.MoveToDeleted(
+            selected.Select(n => n.Server).OfType<ServerProfile>().Select(s => s.Id).ToHashSet(),
+            selected.Select(n => n.Group).OfType<ServerGroup>().Select(g => g.Id).ToHashSet());
+        var servers = next.DeletedServers.Skip(original.DeletedServers.Count).ToArray();
+        int groups = next.DeletedGroups.Count - original.DeletedGroups.Count;
+        if (servers.Length == 0 && groups == 0) return;
+        var standalone = servers.Where(s => s.GroupId is not Guid parent || !next.SameRemoval(s.Id, parent)).ToArray();
         var title = selected.Length == 1 ? Ui.F($"移除「{selected[0].Name}」") : Ui.F($"移除选中的 {selected.Length} 项");
         var counts = new List<string>();
         if (servers.Length > 0) counts.Add(Ui.F($"{servers.Length} 条连接"));
-        if (groups.Length > 0) counts.Add(Ui.F($"{groups.Length} 个分组"));
+        if (groups > 0) counts.Add(Ui.F($"{groups} 个分组"));
         var message = Ui.F($"将移除{string.Join(Ui.T("和"), counts)}，30 天内可以在“显示已删除”中恢复。");
-        if (servers.Length > 0) message += Ui.T("\n工作台为所选连接保存的登录凭据将被清除。");
-        if (groups.Length > 0) message += Ui.T("\n未选中的组内连接和子分组将移至上一级保留的分组。");
+        if (groups > 0) message += Ui.T("\n子分组和连接会随文件夹一起移除，恢复时保留原有层级。");
+        if (servers.Length > standalone.Length) message += Ui.T("\n随文件夹移除的连接在回收站期间保留已保存的登录凭据。");
+        if (standalone.Length > 0) message += Ui.F($"\n单独移除的 {standalone.Length} 条连接将清除已保存的登录凭据。");
         if (!confirm(message, title)) return;
-        var next = workspace.Copy();
-        next.MoveToDeleted(servers.Select(s => s.Id).ToHashSet(), groups.Select(g => g.Id).ToHashSet());
+        if (!ReferenceEquals(workspace, original))
+        {
+            ManagerStatus.Text = Ui.T("连接已在其他窗口更改，请重新选择。");
+            return;
+        }
         if (!Commit(next, Ui.F($"已移除{string.Join(Ui.T("和"), counts)}。"))) return;
         int failed = 0;
-        foreach (var server in servers)
+        foreach (var server in standalone)
         {
             try { credentials.Forget(server); }
             catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException) { failed++; }
@@ -668,7 +679,7 @@ public partial class MainWindow : Window
         return profile?.KeyPath is string file ? SshKeySelection.File(file) : null;
     }
 
-    private int KeyUses(Guid id) => workspace.Servers.Count(p => p.ManagedKeyId == id);
+    private int KeyUses(Guid id) => workspace.Servers.Concat(workspace.DeletedServers).Count(p => p.ManagedKeyId == id);
 
     private SshKeySelection? SelectManagedKey(Window owner, SshKeySelection? current, Guid? target)
     {

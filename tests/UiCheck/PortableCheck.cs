@@ -18,8 +18,41 @@ internal static partial class Program
         foreach (string folder in Directory.GetDirectories(source)) CopyFolder(folder, Path.Combine(destination, Path.GetFileName(folder)));
     }
 
+    private static void CheckGroupRetention(string root)
+    {
+        var dir = Path.Combine(root, "group-expiry", "Data");
+        using var vault = PortableWorkspace.Create(dir, null, null).Vault;
+        var store = new WorkspaceStore(dir, vault);
+        var accounts = new PortableCredentials(dir, vault);
+        var folder = new ServerGroup(Guid.NewGuid(), "Test");
+        var nested = new ServerGroup(Guid.NewGuid(), "Nested", folder.Id);
+        var server = new ServerProfile(Guid.NewGuid(), "Test", "test.invalid", 22, "demo", nested.Id);
+        var unrelated = server with { Id = Guid.NewGuid(), GroupId = null };
+        var next = new Workspace { Groups = [folder, nested], Servers = [server, unrelated] };
+        var token = Guid.NewGuid().ToString();
+        accounts.Save(server, token);
+        accounts.Save(unrelated, token);
+        var none = new HashSet<Guid>();
+        var group = new HashSet<Guid> { folder.Id };
+        next.MoveToDeleted(none, group);
+        store.Save(next);
+        var loaded = store.Load();
+        if (loaded.RestoreDeleted(none, group) != 3 || !loaded.Servers.Contains(server) || accounts.Read(server) != token)
+            throw new Exception("Portable trash did not retain the original profile.");
+        loaded.MoveToDeleted(none, group);
+        var old = DateTimeOffset.UtcNow.AddDays(-31);
+        foreach (var id in loaded.DeletedAt.Keys.ToArray()) loaded.DeletedAt[id] = old;
+        store.Save(loaded);
+        var after = store.Load();
+        if (after.DeletedServers.Count != 0 || after.DeletedGroups.Count != 0 || accounts.Read(server) != null ||
+            accounts.Read(unrelated) != token || after.Servers.Single() != unrelated)
+            throw new Exception("Folder expiration did not isolate its records by ID.");
+        Console.WriteLine("PASS portable folder restore retains login, 30-day expiry clears only the expired profile.");
+    }
+
     private static void CheckPortableFiles(string testRoot)
     {
+        CheckGroupRetention(testRoot);
         string source = Path.Combine(testRoot, "first portable"), data = Path.Combine(source, "Data");
         string target = Path.Combine(testRoot, "移动后的工作区"), copied = Path.Combine(target, "Data");
         string legacy = Path.Combine(testRoot, "old-settings");

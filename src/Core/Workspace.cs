@@ -90,10 +90,18 @@ public sealed partial class Workspace
 
     public void ExpireDeleted(DateTimeOffset now)
     {
+        // Missing timestamps in old workspaces do not imply a shared removal.
+        var assigned = DeletedAt.Values.ToHashSet();
+        var fallback = now;
         bool Expired(Guid id)
         {
-            DeletedAt.TryAdd(id, now);
-            return DeletedAt[id] <= now.AddDays(-30);
+            if (!DeletedAt.TryGetValue(id, out var at))
+            {
+                while (!assigned.Add(fallback)) fallback = fallback.AddTicks(1);
+                DeletedAt[id] = fallback;
+                return false;
+            }
+            return at <= now.AddDays(-30);
         }
         DeletedServers.RemoveAll(s => Expired(s.Id));
         DeletedGroups.RemoveAll(g => Expired(g.Id));
@@ -106,61 +114,6 @@ public sealed partial class Workspace
         Groups = [.. Groups], Servers = [.. Servers], VlessNodes = [.. VlessNodes], DeletedAt = new(DeletedAt),
         DeletedServers = [.. DeletedServers], DeletedGroups = [.. DeletedGroups]
     };
-
-    public void MoveToDeleted(IReadOnlySet<Guid> serverIds, IReadOnlySet<Guid> groupIds)
-    {
-        var removedGroups = Groups.Where(g => groupIds.Contains(g.Id)).ToDictionary(g => g.Id);
-        foreach (var id in serverIds.Concat(groupIds)) DeletedAt[id] = DateTimeOffset.UtcNow;
-        DeletedGroups.AddRange(removedGroups.Values);
-        DeletedServers.AddRange(Servers.Where(s => serverIds.Contains(s.Id)));
-        Servers.RemoveAll(s => serverIds.Contains(s.Id));
-        Groups.RemoveAll(g => groupIds.Contains(g.Id));
-        if (removedGroups.Count == 0) return;
-
-        Guid? RemainingParent(Guid? parent)
-        {
-            for (int i = 0; parent is Guid id && removedGroups.TryGetValue(id, out var group); i++)
-            {
-                if (i >= removedGroups.Count) return null;
-                parent = group.ParentId;
-            }
-            return parent;
-        }
-        for (int i = 0; i < Groups.Count; i++)
-            if (Groups[i].ParentId is Guid parent && removedGroups.ContainsKey(parent))
-                Groups[i] = Groups[i] with { ParentId = RemainingParent(parent) };
-        for (int i = 0; i < Servers.Count; i++)
-            if (Servers[i].GroupId is Guid parent && removedGroups.ContainsKey(parent))
-                Servers[i] = Servers[i] with { GroupId = RemainingParent(parent) };
-    }
-
-    public int RestoreDeleted(IReadOnlySet<Guid> serverIds, IReadOnlySet<Guid> groupIds)
-    {
-        int restored = 0;
-        var pending = DeletedGroups.Where(g => groupIds.Contains(g.Id)).ToDictionary(g => g.Id);
-        Guid? LiveParent(Guid? id) => id.HasValue && Groups.Any(g => g.Id == id) ? id : null;
-        void RestoreGroup(Guid id)
-        {
-            if (!pending.Remove(id, out var group)) return;
-            if (group.ParentId is Guid parentId) RestoreGroup(parentId);
-            var parent = LiveParent(group.ParentId);
-            if (Groups.Any(g => g.Id == id || (g.ParentId == parent && g.Name.Equals(group.Name, StringComparison.OrdinalIgnoreCase)))) return;
-            Groups.Add(group with { ParentId = parent });
-            DeletedGroups.Remove(group);
-            DeletedAt.Remove(id);
-            restored++;
-        }
-        foreach (var id in pending.Keys.ToArray()) RestoreGroup(id);
-        foreach (var server in DeletedServers.Where(s => serverIds.Contains(s.Id)).ToArray())
-        {
-            if (Servers.Any(s => s.Id == server.Id || (server.ImportId != null && s.ImportId == server.ImportId))) continue;
-            Servers.Add(server with { GroupId = LiveParent(server.GroupId) });
-            DeletedServers.Remove(server);
-            DeletedAt.Remove(server.Id);
-            restored++;
-        }
-        return restored;
-    }
 }
 
 public sealed class WorkspaceStore(string directory, PortableVault? vault = null)
@@ -178,7 +131,15 @@ public sealed class WorkspaceStore(string directory, PortableVault? vault = null
         var workspace = JsonFile.Read<Workspace>(FilePath, Vault) ?? new();
         var oldCount = workspace.DeletedServers.Count + workspace.DeletedGroups.Count;
         bool legacy = oldCount != workspace.DeletedAt.Count;
-        workspace.ExpireDeleted(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        if (Vault != null)
+        {
+            var expired = workspace.DeletedServers.Where(s => s.Protocol == ProtocolKind.Ssh &&
+                workspace.DeletedAt.TryGetValue(s.Id, out var removed) && removed <= now.AddDays(-30)).Select(s => s.Id).ToHashSet();
+            expired.ExceptWith(workspace.Servers.Select(s => s.Id));
+            if (expired.Count > 0) new PortableCredentials(DirectoryPath, Vault).ForgetExpired(expired);
+        }
+        workspace.ExpireDeleted(now);
         if (legacy || oldCount != workspace.DeletedAt.Count)
             JsonFile.Write(FilePath, workspace, Vault, keepPrevious: true);
         if (Vault != null) MapPaths(workspace, path => ResolvePath(PortableRoot, path));

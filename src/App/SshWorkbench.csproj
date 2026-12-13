@@ -14,8 +14,8 @@
     <PublishSingleFile>false</PublishSingleFile>
     <Description>ApexShell SSH 与 SFTP 客户端</Description>
     <Version>0.7.1</Version>
-    <FileVersion>0.7.1.32</FileVersion>
-    <InformationalVersion>0.7.1-r32</InformationalVersion>
+    <FileVersion>0.7.1.33</FileVersion>
+    <InformationalVersion>0.7.1-r33</InformationalVersion>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>

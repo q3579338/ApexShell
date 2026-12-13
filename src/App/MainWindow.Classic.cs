@@ -182,10 +182,9 @@ public partial class MainWindow
     {
         if (importing || markedNodes.Count == 0 || markedNodes.Any(n => !n.IsDeleted)) return;
         var next = workspace.Copy();
-        int selected = markedNodes.Count;
         int restored = next.RestoreDeleted(
             markedNodes.Select(n => n.Server).OfType<ServerProfile>().Select(s => s.Id).ToHashSet(),
-            markedNodes.Select(n => n.Group).OfType<ServerGroup>().Select(g => g.Id).ToHashSet());
+            markedNodes.Select(n => n.Group).OfType<ServerGroup>().Select(g => g.Id).ToHashSet(), out int selected);
         if (restored == 0) { ManagerStatus.Text = Ui.T("该连接或同名分组已经存在。"); return; }
         var result = Ui.F($"已恢复 {restored} 项。");
         if (restored != selected) result += Ui.F($"已有同名或重复记录，跳过 {selected - restored} 项。");

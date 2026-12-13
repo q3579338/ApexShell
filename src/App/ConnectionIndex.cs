@@ -90,36 +90,66 @@ internal sealed class ConnectionIndex
     public ConnectionIndex(Workspace workspace, string filter, ProtocolKind? protocol = null, bool showDeleted = false,
         IReadOnlyDictionary<Guid, SshKeyInfo>? keys = null)
     {
-        var seen = new HashSet<Guid>();
-        var folders = workspace.Groups.ToLookup(group => group.ParentId);
-        var hosts = workspace.Servers.Where(server => protocol is null || protocol == server.Protocol).ToLookup(server => server.GroupId);
-        var roots = Build(null, filter.Length == 0, 0);
+        var roots = BuildTree(workspace.Groups.ToLookup(group => group.ParentId),
+            workspace.Servers.Where(MatchesProtocol).ToLookup(server => server.GroupId), deleted: false);
         if (showDeleted)
         {
-            if (protocol is null)
-                roots.AddRange(workspace.DeletedGroups.Where(x => Matches(x.Name)).Select(x => new ServerTreeNode(x, null, []) { IsDeleted = true }));
-            roots.AddRange(workspace.DeletedServers.Where(x => (protocol is null || protocol == x.Protocol) &&
-                (Matches(x.Name) || Matches(x.Endpoint) || Matches(x.Username))).Select(x => new ServerTreeNode(null, x, []) { IsDeleted = true }));
+            var groups = workspace.DeletedGroups.DistinctBy(group => group.Id).ToDictionary(group => group.Id);
+            Guid? DeletedParent(Guid id, Guid? parent) =>
+                parent is Guid key && groups.ContainsKey(key) && workspace.SameRemoval(id, key) ? key : null;
+
+            // Break a corrupt parent loop at one edge so the entire branch remains reachable.
+            var parents = new Dictionary<Guid, Guid?>();
+            var path = new HashSet<Guid>();
+            foreach (var start in groups.Values)
+            {
+                path.Clear();
+                var group = start;
+                while (parents.TryAdd(group.Id, null))
+                {
+                    path.Add(group.Id);
+                    if (DeletedParent(group.Id, group.ParentId) is not Guid parent || path.Contains(parent)) break;
+                    parents[group.Id] = parent;
+                    group = groups[parent];
+                }
+            }
+            roots.AddRange(BuildTree(workspace.DeletedGroups.ToLookup(group => parents[group.Id]),
+                workspace.DeletedServers.Where(MatchesProtocol).ToLookup(server => DeletedParent(server.Id, server.GroupId)), deleted: true));
         }
         Roots = roots;
         RefreshKeys(keys);
 
         bool Matches(string value) => value.Contains(filter, StringComparison.OrdinalIgnoreCase);
+        bool MatchesProtocol(ServerProfile server) => protocol is null || protocol == server.Protocol;
 
-        List<ServerTreeNode> Build(Guid? parent, bool includeAll, int depth)
+        List<ServerTreeNode> BuildTree(ILookup<Guid?, ServerGroup> folders, ILookup<Guid?, ServerProfile> hosts, bool deleted)
         {
-            var nodes = new List<ServerTreeNode>();
-            foreach (var folder in folders[parent].OrderBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase))
+            var seen = new HashSet<Guid>();
+            return Build(null, filter.Length == 0, 0);
+
+            List<ServerTreeNode> Build(Guid? parent, bool includeAll, int depth)
             {
-                if (!seen.Add(folder.Id)) continue;
-                bool include = includeAll || Matches(folder.Name);
-                var children = Build(folder.Id, include, depth + 1);
-                if ((include && protocol is null) || children.Count > 0) nodes.Add(new ServerTreeNode(folder, null, children) { IsExpanded = filter.Length > 0 || protocol is not null, Depth = depth });
+                // Keep deleted roots in their original list order and sort folder contents as usual.
+                IEnumerable<T> Ordered<T>(IEnumerable<T> items, Func<T, string> name) =>
+                    deleted && parent is null ? items : items.OrderBy(name, StringComparer.CurrentCultureIgnoreCase);
+
+                var nodes = new List<ServerTreeNode>();
+                foreach (var folder in Ordered(folders[parent], group => group.Name))
+                {
+                    if (!seen.Add(folder.Id)) continue;
+                    bool include = includeAll || Matches(folder.Name);
+                    var children = Build(folder.Id, include, depth + 1);
+                    if ((include && protocol is null) || children.Count > 0)
+                        nodes.Add(new ServerTreeNode(folder, null, children)
+                        {
+                            IsExpanded = filter.Length > 0 || protocol is not null, Depth = depth, IsDeleted = deleted
+                        });
+                }
+                foreach (var host in Ordered(hosts[parent], server => server.Name))
+                    if (includeAll || Matches(host.Name) || Matches(host.Endpoint) || Matches(host.Username))
+                        nodes.Add(new ServerTreeNode(null, host, []) { Depth = depth, IsDeleted = deleted });
+                return nodes;
             }
-            foreach (var host in hosts[parent].OrderBy(server => server.Name, StringComparer.CurrentCultureIgnoreCase))
-                if (includeAll || Matches(host.Name) || Matches(host.Endpoint) || Matches(host.Username))
-                    nodes.Add(new ServerTreeNode(null, host, []) { Depth = depth });
-            return nodes;
         }
     }
 
