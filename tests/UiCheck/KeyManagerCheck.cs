@@ -408,6 +408,32 @@ internal static partial class Program
             Row(nodes[3]).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
                 { RoutedEvent = UIElement.PreviewMouseRightButtonDownEvent });
             if (!moved.MenuConnect.IsEnabled || !moved.MenuConnect.Header.Equals("打开选中的 5 条连接")) throw new Exception("Multi-open menu disabled.");
+            if (!moved.MenuVless.IsEnabled || !moved.MenuVless.Header.Equals("为 5 条 SSH 连接设置 VLESS…"))
+                throw new Exception("Missing VLESS multi-select action.");
+            var batch = NextDialog<Window>(manager, "设置 VLESS 节点", dialog =>
+            {
+                var targets = Visuals<TextBox>(dialog).Single(t => t.Name == "VlessTargets");
+                if (nodes.Any(n => !targets.Text.Contains(n.Name)) || !DialogDefault(dialog).Content.Equals("应用到 5 条连接"))
+                    throw new Exception("Unexpected VLESS selection.");
+                var createNode = NextDialog<Window>(dialog, "新增 VLESS 节点", prompt =>
+                {
+                    Visuals<TextBox>(prompt).Single().Text = "Demo";
+                    Visuals<PasswordBox>(prompt).Single().Password = $"vless://{Guid.NewGuid()}@node.invalid:443?security=tls";
+                    Press(DialogDefault(prompt));
+                    if (prompt.IsVisible) throw new Exception("VLESS save failed.");
+                });
+                Press(Visuals<Button>(dialog).Single(b => b.Name == "AddVless"));
+                createNode.GetAwaiter().GetResult();
+                dialog.UpdateLayout();
+                if (Visuals<ListBox>(dialog).Single().SelectedItem is not SavedVlessNode { Name: "Demo" })
+                    throw new Exception("New VLESS node not selected.");
+                Capture(dialog, Path.Combine(destination, "vless-batch.png"));
+                dialog.Close();
+            });
+            moved.MenuVless.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, moved.MenuVless));
+            await batch;
+            if (new WorkspaceStore(copied, copy).Load().VlessNodes.Count != 0) throw new Exception("VLESS cancel persisted changes.");
+            Console.WriteLine("PASS VLESS five-way context menu, masked input and cancelled transaction.");
             Capture(manager, Path.Combine(destination, "multi-open.png"));
             moved.MenuConnect.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, moved.MenuConnect));
             var elapsed = Stopwatch.StartNew();

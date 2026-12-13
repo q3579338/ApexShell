@@ -31,7 +31,8 @@ internal static partial class Dialogs
 
     internal static ServerEdit? EditServer(Window owner, ServerProfile? original, IReadOnlyList<GroupChoice> groups,
         Guid? parent, IReadOnlyList<ServerProfile> hosts, PortableVault? vault = null,
-        SshKeySelection? initialKey = null, Func<Window, SshKeySelection?, SshKeySelection?>? selectKey = null)
+        SshKeySelection? initialKey = null, Func<Window, SshKeySelection?, SshKeySelection?>? selectKey = null,
+        IReadOnlyList<SavedVlessNode>? savedNodes = null)
     {
         var w = new ServerEditor { Owner = owner, Title = original == null ? Ui.T("新建连接") : Ui.T("编辑连接") };
         w.Protocol.SelectedIndex = original?.Protocol == ProtocolKind.Rdp ? 1 : 0;
@@ -63,7 +64,7 @@ internal static partial class Dialogs
         };
         var jumps = hosts.Where(x => x.Id != original?.Id && x.Protocol == ProtocolKind.Ssh &&
             x.Route is null or { Kind: RouteKind.Direct } && !x.RequiresProxy).ToArray();
-        var network = BuildNetwork(w, w.ProxyFields, w.TunnelFields, new(original?.Route, original?.Forwards), jumps, vault);
+        var network = BuildNetwork(w, w.ProxyFields, w.TunnelFields, new(original?.Route, original?.Forwards), jumps, vault, savedNodes);
         w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
         network.Mode.SelectionChanged += (_, _) => w.UseProxy.IsChecked = network.Mode.SelectedIndex > 0;
         w.UseProxy.Click += (_, _) =>

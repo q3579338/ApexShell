@@ -12,12 +12,13 @@ internal static partial class Dialogs
     private sealed class DuplicateListenerException() : ArgumentException(Ui.T("同一侧有重复的监听端口。"));
 
     internal static NetworkChoice? EditNetwork(Window owner, NetworkChoice choice, IReadOnlyList<ServerProfile> hosts,
-        PortableVault? vault = null, string? acceleration = null, string? target = null, bool forceRelay = true)
+        PortableVault? vault = null, string? acceleration = null, string? target = null, bool forceRelay = true,
+        IReadOnlyList<SavedVlessNode>? savedNodes = null)
     {
         var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
         var dialog = Create(owner, acceleration ?? Ui.T("网络与端口转发"), panel, 520);
         if (target != null) panel.Children.Add(Hint(Ui.F($"目标  {target}    ·    更改只对新连接生效，现有会话仍用原线路。"), "SecondaryBrush"));
-        var fields = BuildNetwork(dialog, panel, panel, choice, hosts, vault, acceleration != null && forceRelay);
+        var fields = BuildNetwork(dialog, panel, panel, choice, hosts, vault, savedNodes, acceleration != null && forceRelay);
         var error = Hint("", "DangerBrush");
         panel.Children.Add(error);
         NetworkChoice? result = null;
@@ -33,7 +34,7 @@ internal static partial class Dialogs
     private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read);
 
     private static NetworkFields BuildNetwork(Window dialog, StackPanel panel, StackPanel tunnels, NetworkChoice choice,
-        IReadOnlyList<ServerProfile> hosts, PortableVault? vault, bool forceRelay = false)
+        IReadOnlyList<ServerProfile> hosts, PortableVault? vault, IReadOnlyList<SavedVlessNode>? savedNodes, bool forceRelay = false)
     {
         var mode = new ComboBox
         {
@@ -62,11 +63,33 @@ internal static partial class Dialogs
         if (hosts.Count == 0) jumpBox.Children.Add(Hint(Ui.T("请先保存一条可直接登录的 SSH 连接。"), "WarningBrush"));
         panel.Children.Add(jumpBox);
         var nodeBox = new StackPanel();
+        var nodes = (savedNodes ?? []).Where(n => n is { Route.Kind: RouteKind.Vless } &&
+            !string.IsNullOrWhiteSpace(n.Name) && !n.Name.Contains("vless://", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (choice.Route is { Kind: RouteKind.Vless } current && !nodes.Any(n => n.Route == current))
+        {
+            string hostLabel = current.Host.Contains(':') ? $"[{current.Host}]" : current.Host;
+            nodes.Add(new(Ui.F($"当前节点 · {hostLabel}:{current.Port}"), current));
+        }
+        var picker = new ComboBox
+        {
+            Name = "VlessNodePicker",
+            ItemsSource = nodes.Select(n => n.Name).Prepend(Ui.T("粘贴新链接")).ToArray(),
+            SelectedIndex = nodes.FindIndex(n => n.Route == choice.Route) + 1,
+            IsEnabled = nodes.Count > 0
+        };
+        AddField(nodeBox, Ui.T("选择 VLESS 节点"), picker);
         var nodeLink = new PasswordBox { MaxLength = 16384 };
         AddField(nodeBox, Ui.T("VLESS 分享链接"), nodeLink);
-        nodeBox.Children.Add(Hint(choice.Route?.Kind == RouteKind.Vless
-            ? Ui.F($"已保存 {choice.Route.Host}:{choice.Route.Port}。留空继续使用，粘贴新链接可替换。")
-            : Ui.T("粘贴 vless:// 链接并保存，SSH 和 SFTP 将共用这条线路。"), "SecondaryBrush"));
+        nodeLink.PasswordChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex <= 0) return;
+            using var input = nodeLink.SecurePassword;
+            if (input.Length > 0) picker.SelectedIndex = 0;
+        };
+        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex > 0) nodeLink.Clear(); };
+        nodeBox.Children.Add(Hint(nodes.Count == 0
+            ? Ui.T("粘贴 vless:// 分享链接。保存后，其他连接可以直接选择这个节点。")
+            : Ui.T("选择已有节点，无需再填链接。粘贴新链接只更改当前连接，保存后其他连接也可选用。"), "SecondaryBrush"));
         panel.Children.Add(nodeBox);
         void Update()
         {
@@ -102,8 +125,8 @@ internal static partial class Dialogs
             }
             else if (kind == RouteKind.Vless)
             {
-                route = nodeLink.Password.Length == 0 && choice.Route?.Kind == RouteKind.Vless
-                    ? choice.Route : VlessNode.Parse(nodeLink.Password).Protect(vault);
+                route = picker.SelectedIndex > 0 ? nodes[picker.SelectedIndex - 1].Route
+                    : VlessNode.Parse(nodeLink.Password).Protect(vault);
             }
             else if (kind == RouteKind.TcpRelay)
             {

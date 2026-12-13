@@ -78,7 +78,7 @@ public sealed record ServerProfile(
     }
 }
 
-public sealed class Workspace
+public sealed partial class Workspace
 {
     public List<ServerGroup> Groups { get; init; } = [];
     public List<ServerProfile> Servers { get; init; } = [];
@@ -103,7 +103,7 @@ public sealed class Workspace
 
     public Workspace Copy() => new()
     {
-        Groups = [.. Groups], Servers = [.. Servers], DeletedAt = new(DeletedAt),
+        Groups = [.. Groups], Servers = [.. Servers], VlessNodes = [.. VlessNodes], DeletedAt = new(DeletedAt),
         DeletedServers = [.. DeletedServers], DeletedGroups = [.. DeletedGroups]
     };
 
@@ -182,6 +182,7 @@ public sealed class WorkspaceStore(string directory, PortableVault? vault = null
         if (legacy || oldCount != workspace.DeletedAt.Count)
             JsonFile.Write(FilePath, workspace, Vault, keepPrevious: true);
         if (Vault != null) MapPaths(workspace, path => ResolvePath(PortableRoot, path));
+        workspace.CollectVlessNodes();
         return workspace;
     }
 

@@ -153,6 +153,9 @@ public partial class MainWindow : Window
         int connections = markedNodes.Count(n => n.Server != null && !n.IsDeleted);
         MenuConnect.Header = connections > 1 ? Ui.F($"打开选中的 {connections} 条连接") : Ui.T("打开连接");
         MenuConnect.IsEnabled = connections > 0 && !openingMarked && !importing;
+        int ssh = markedNodes.Count(n => !n.IsDeleted && n.Server?.Protocol == ProtocolKind.Ssh);
+        MenuVless.IsEnabled = ssh > 0 && !importing && !openingMarked;
+        MenuVless.Header = ssh > 1 ? Ui.F($"为 {ssh} 条 SSH 连接设置 VLESS…") : Ui.T("设置 VLESS 节点…");
         MenuEdit.IsEnabled = current is not null && !removed && !importing;
         MenuRemove.IsEnabled = !importing && markedNodes.Any(n => !n.IsDeleted);
         int activeCount = markedNodes.Count(n => !n.IsDeleted);
@@ -377,6 +380,15 @@ public partial class MainWindow : Window
         if (group.ImportOwner != this && ImportBusy()) return false;
         try
         {
+            var conflicts = next.VlessJumpConflicts(workspace);
+            if (conflicts.Length != 0)
+            {
+                MessageBox.Show(DialogOwner,
+                    Ui.F($"所选服务器仍是以下连接的直连跳板机，请先更换跳板机或取消选择该服务器。\n{string.Join("、", conflicts)}"),
+                    Ui.T("未更改代理设置"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            next.CollectVlessNodes();
             store.Save(next);
             foreach (var peer in group.Windows) peer.workspace = next;
             foreach (var peer in group.Windows) peer.UpdateTree();
@@ -418,7 +430,8 @@ public partial class MainWindow : Window
     {
         if (importing) { AppStatus.Text = Ui.T("正在导入连接，请稍候。"); return; }
         var edit = Dialogs.EditServer(DialogOwner, previous, GroupChoices(), SelectedGroup, workspace.Servers, store.Vault,
-            CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id));
+            CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id),
+            savedNodes: workspace.VlessNodes);
         if (edit is null) return;
         var updated = edit.Profile;
         var next = workspace.Copy();

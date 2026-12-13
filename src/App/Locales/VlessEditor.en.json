@@ -1,0 +1,7 @@
+{
+  "当前节点 · {0}:{1}": "Current node · {0}:{1}",
+  "粘贴新链接": "Paste a new link",
+  "选择 VLESS 节点": "Choose a VLESS node",
+  "粘贴 vless:// 分享链接。保存后，其他连接可以直接选择这个节点。": "Paste a vless:// share link. Once saved, this node is available to other connections.",
+  "选择已有节点，无需再填链接。粘贴新链接只更改当前连接，保存后其他连接也可选用。": "Choose a saved node and leave the link blank. Pasting a new link changes only this connection. Once saved, the node is available to other connections."
+}

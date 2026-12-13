@@ -743,6 +743,7 @@ internal static partial class Program
                 CheckMasterDialog(data);
                 CheckBackupDialog(window, data, destination);
                 await CheckServerEditor(data);
+                await CheckVlessLibrary(data);
                 await CheckOptionalMaster(window, data);
                 if (Environment.GetEnvironmentVariable("WORKBENCH_CHECK_SSH") == "1")
                     await CheckConnectedView(window, data, destination, create, fixtureCredentials);

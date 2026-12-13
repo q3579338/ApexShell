@@ -6,6 +6,9 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using SshWorkbench.Core;
 using SshWorkbench.Desktop;
 
@@ -49,7 +52,39 @@ internal static partial class Program
             Authentication: AuthenticationKind.PrivateKey, KeyPath: keyFile, Route: route);
         store.Save(new Workspace { Servers = [profile] });
         var savedWorkspace = store.Load();
-        var savedProfile = savedWorkspace.Servers.Single();
+        var second = profile with { Id = Guid.NewGuid(), Name = "Second", Route = null };
+        savedWorkspace.Servers.Add(second);
+        store.Save(savedWorkspace);
+        var chooser = new MainWindow(store, vault) { ShowActivated = false, ShowInTaskbar = false };
+        chooser.Show();
+        try
+        {
+            Click(chooser, "FolderManager");
+            var manager = chooser.OwnedWindows.OfType<Window>().Single(w => w.IsVisible);
+            manager.UpdateLayout();
+            var tree = chooser.ServerTree;
+            var rows = tree.Items.OfType<ServerTreeNode>().Where(n => n.Server != null)
+                .Select(n => (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(n)).ToArray();
+            if (rows.Length != 2) throw new Exception("Wrong number of VLESS test targets.");
+            chooser.SelectRow(rows[0], ModifierKeys.None);
+            chooser.SelectRow(rows[1], ModifierKeys.Shift);
+            var assign = NextDialog<Window>(manager, Ui.T("设置 VLESS 节点"), dialog =>
+            {
+                var list = Visuals<ListBox>(dialog).Single();
+                if (list.Items.Count != 1 || list.SelectedIndex != -1) throw new Exception("Unexpected shared VLESS choices.");
+                list.SelectedIndex = 0;
+                Press(DialogDefault(dialog));
+            });
+            chooser.MenuVless.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, chooser.MenuVless));
+            await assign;
+            manager.Close();
+        }
+        finally { chooser.Close(); }
+        savedWorkspace = store.Load();
+        var savedProfile = savedWorkspace.Servers.Single(s => s.Id == profile.Id);
+        var savedSecond = savedWorkspace.Servers.Single(s => s.Id == second.Id);
+        if (savedSecond.Route != savedProfile.Route || savedWorkspace.VlessNodes.Count != 1)
+            throw new Exception("Two saved profiles did not share the same route.");
         if (JsonSerializer.Serialize(savedWorkspace).Contains(id, StringComparison.OrdinalIgnoreCase) || savedProfile.Route?.ProtectedNode == null)
             throw new Exception("Proxy credentials were stored as cleartext.");
         if (!string.IsNullOrEmpty(new LocalTools(store.DirectoryPath).Preferences.XrayPath))
@@ -77,6 +112,14 @@ internal static partial class Program
                 throw new Exception("VLESS SSH fixture failed: " + (window.SessionTabs.SelectedItem as MainWindow.SessionTab)?.Pane.TerminalMessage.Text);
             for (int i = 0; i < 60 && tab.Pane.FileGrid.Items.Count != 2; i++) await Task.Delay(70);
             if (tab.Pane.FileGrid.Items.Count != 2) throw new Exception("VLESS SFTP fixture failed.");
+            await window.OpenServerAsync(savedSecond).WaitAsync(TimeSpan.FromSeconds(15));
+            if (window.SessionTabs.SelectedItem is not MainWindow.SessionTab { Pane.ActiveShell: not null } other || tab == other)
+                throw new Exception("Second session failed on a shared VLESS node.");
+            for (int i = 0; i < 60 && other.Pane.FileGrid.Items.Count != 2; i++) await Task.Delay(70);
+            if (other.Pane.FileGrid.Items.Count != 2 || tab.Pane.ActiveShell == null)
+                throw new Exception("Expected two active SSH/SFTP tabs on one VLESS node.");
+            Console.WriteLine("PASS two simultaneous loopback SSH/SFTP profiles reuse one encrypted VLESS node after reopening.");
+            other.Pane.Disconnect();
             tab.Pane.Disconnect();
             upstream.Kill();
             await upstream.WaitForExitAsync();

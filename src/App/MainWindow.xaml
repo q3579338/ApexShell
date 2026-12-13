@@ -274,6 +274,11 @@
                       FocusVisualStyle="{x:Null}">
                 <Image Width="18" Height="18" Source="{StaticResource KeyIcon}" IsHitTestVisible="False"/>
               </Button>
+              <Button x:Name="VlessManager" Style="{StaticResource ManagerIcon}" Click="ManageVlessClicked"
+                      ToolTip="{loc:Tr Text='VLESS 节点管理'}" AutomationProperties.Name="{loc:Tr Text='VLESS 节点管理'}">
+                <Path Width="17" Height="17" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round"
+                      Data="M8 1H14V7H8Z M11 7V11 M4 15V11H18V15 M1 15H7V21H1Z M15 15H21V21H15Z"/>
+              </Button>
               <CheckBox x:Name="ShowDeleted" Margin="9,0,6,0" Foreground="{StaticResource WorkspaceTextBrush}" Content="{loc:Tr Text='显示已删除'}" VerticalAlignment="Center" Click="ManagerFilterChanged" ToolTip="{loc:Tr Text='显示本机已移除的连接和分组，可右键恢复'}"/>
               <ComboBox DockPanel.Dock="Right" Width="75" Height="28" MinHeight="24" VerticalAlignment="Center" SelectedIndex="0" x:Name="ProtocolFilter" Foreground="{StaticResource WorkspaceTextBrush}"
                         Padding="6,0" AutomationProperties.Name="{loc:Tr Text='连接类型'}" SelectionChanged="ManagerFilterChanged">
@@ -353,6 +358,7 @@
                 <MenuItem x:Name="MenuConnect" Header="{loc:Tr Text='打开连接'}" InputGestureText="Enter" Click="ConnectClicked"/>
                 <MenuItem x:Name="MenuEdit" Header="{loc:Tr Text='编辑'}" InputGestureText="F2" Click="EditClicked"/>
                 <Separator/>
+                <MenuItem x:Name="MenuVless" Header="{loc:Tr Text='设置 VLESS 节点…'}" Click="SetVlessClicked"/>
                 <MenuItem x:Name="TreeCut" Header="{loc:Tr Text='剪切'}" InputGestureText="Ctrl+X" Tag="X" Click="ConnectionClipboardClicked"/>
                 <MenuItem x:Name="TreeCopy" Header="{loc:Tr Text='复制'}" InputGestureText="Ctrl+C" Tag="C" Click="ConnectionClipboardClicked"/>
                 <MenuItem x:Name="TreePaste" Header="{loc:Tr Text='粘贴'}" InputGestureText="Ctrl+V" Tag="V" Click="ConnectionClipboardClicked"/>

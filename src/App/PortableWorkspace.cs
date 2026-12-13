@@ -50,10 +50,23 @@ internal static class PortableWorkspace
                 var workspace = new WorkspaceStore(legacy).Load();
                 int saved = passwords.MigrateFrom(legacyCredentials ?? new WindowsCredentials(), workspace.Servers);
 
+                // Re-protect each shared route once so assignments survive legacy workspace migration.
+                var converted = new Dictionary<RouteSettings, RouteSettings>();
+                RouteSettings ConvertRoute(RouteSettings route)
+                {
+                    if (!converted.TryGetValue(route, out var updated))
+                        converted.Add(route, updated = VlessNode.Load(route).Protect(vault));
+                    return updated;
+                }
                 foreach (var servers in new[] { workspace.Servers, workspace.DeletedServers })
                     for (int i = 0; i < servers.Count; i++)
                         if (servers[i].Route is { Kind: RouteKind.Vless } route)
-                            servers[i] = servers[i] with { Route = VlessNode.Load(route).Protect(vault) };
+                            servers[i] = servers[i] with { Route = ConvertRoute(route) };
+                for (int i = 0; i < workspace.VlessNodes.Count; i++)
+                {
+                    var node = workspace.VlessNodes[i];
+                    workspace.VlessNodes[i] = node with { Route = ConvertRoute(node.Route) };
+                }
 
                 target.Save(workspace);
                 new HostPins(legacy).CopyTo(new HostPins(staging, vault));
