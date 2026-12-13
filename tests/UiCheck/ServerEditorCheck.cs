@@ -8,7 +8,7 @@ using SshWorkbench.Desktop;
 
 internal static partial class Program
 {
-    private static async Task CheckServerEditor(string data)
+    private static async Task CheckServerEditor(string data, string destination)
     {
         if (JsonSerializer.Deserialize<ServerProfile>("""{"Host":"example.invalid"}""")?.EnableExecChannel != true)
             throw new Exception("Legacy profile lost monitoring.");
@@ -72,6 +72,7 @@ internal static partial class Program
                 throw new Exception("RDP conversion removed newly saved SSH password.");
             Console.WriteLine("PASS RDP to SSH on an unchanged custom port preserved the newly saved password.");
             Console.WriteLine("PASS classic server editor persisted notes, protected password, VLESS and Exec preference. Blank edit preserved credentials and route, legacy monitoring remains enabled.");
+            await CheckRdpDisplay(owner, store, destination);
         }
         finally { owner.Close(); }
     }

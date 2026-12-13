@@ -25,6 +25,19 @@ public enum AuthenticationKind { Password, PrivateKey }
 
 public sealed record ServerGroup(Guid Id, string Name, Guid? ParentId = null, string? ImportId = null);
 
+public sealed record RdpDisplaySettings(int? Width = null, int? Height = null, bool FullScreen = false)
+{
+    public static bool IsValidSize(int width, int height) =>
+        width is >= 200 and <= 8192 && height is >= 200 and <= 8192;
+
+    public void Validate()
+    {
+        if (Width == null && Height == null) return;
+        if (!IsValidSize(Width ?? 0, Height ?? 0))
+            throw new ArgumentException(CoreMessages.T("宽度和高度都须为 200 到 8192 之间的整数。"));
+    }
+}
+
 public sealed record ServerProfile(
     Guid Id,
     string Name,
@@ -43,7 +56,8 @@ public sealed record ServerProfile(
     PortMapping[]? Forwards = null,
     Guid? ManagedKeyId = null,
     string? Notes = null,
-    bool EnableExecChannel = true)
+    bool EnableExecChannel = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RdpDisplaySettings? RdpDisplay = null)
 {
     [JsonIgnore]
     public string Endpoint => IPAddress.TryParse(Host, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
@@ -63,7 +77,11 @@ public sealed record ServerProfile(
         if (Port is < 1 or > 65535) throw new ArgumentException(CoreMessages.T("端口须在 1 到 65535 之间。"));
         if (RequiresProxy) throw new ArgumentException(CoreMessages.T("请在连接设置中指定网络路径或确认可以直连。"));
         if (Username.Any(char.IsControl)) throw new ArgumentException(CoreMessages.T("用户名包含无效字符。"));
-        if (Protocol == ProtocolKind.Rdp) return;
+        if (Protocol == ProtocolKind.Rdp)
+        {
+            RdpDisplay?.Validate();
+            return;
+        }
         if (string.IsNullOrWhiteSpace(Username)) throw new ArgumentException(CoreMessages.T("请填写有效的 SSH 用户名。"));
         if (Route is { Kind: RouteKind.Jump } jump && (jump.JumpId is null || jump.JumpId == Id))
             throw new ArgumentException(CoreMessages.T("请选择另一条 SSH 连接作为跳板机。"));

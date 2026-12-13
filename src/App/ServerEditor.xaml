@@ -100,6 +100,23 @@
               <TextBlock x:Name="DesktopInfo" Grid.Row="4" Grid.ColumnSpan="3" TextWrapping="Wrap" Margin="0,4,0,0" Text="{loc:Tr Text='登录凭据由 Windows 远程桌面管理。'}"/>
             </Grid>
           </GroupBox>
+          <GroupBox x:Name="RdpDisplayPanel" Header="{loc:Tr Text='显示'}" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="365">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="66"/><ColumnDefinition Width="150"/><ColumnDefinition Width="7"/>
+                <ColumnDefinition Width="50"/><ColumnDefinition Width="16"/><ColumnDefinition Width="50"/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="31"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Label Content="{loc:Tr Text='分辨率:'}" Target="{Binding ElementName=Resolution}"/>
+              <ComboBox x:Name="Resolution" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="{loc:Tr Text='分辨率'}"/>
+              <TextBox x:Name="RdpWidth" Grid.Column="3" VerticalAlignment="Center" HorizontalContentAlignment="Center" Padding="2,2"
+                       AutomationProperties.Name="{loc:Tr Text='宽度（像素）'}" ToolTip="{loc:Tr Text='宽度（像素）'}"/>
+              <TextBlock Grid.Column="4" Text="×" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+              <TextBox x:Name="RdpHeight" Grid.Column="5" VerticalAlignment="Center" HorizontalContentAlignment="Center" Padding="2,2"
+                       AutomationProperties.Name="{loc:Tr Text='高度（像素）'}" ToolTip="{loc:Tr Text='高度（像素）'}"/>
+              <CheckBox x:Name="RdpFullScreen" Grid.Row="1" Grid.ColumnSpan="6" Content="{loc:Tr Text='全屏'}" Margin="3,7,0,5"/>
+            </Grid>
+          </GroupBox>
           <GroupBox x:Name="Advanced" Header="{loc:Tr Text='高级'}">
             <StackPanel>
               <CheckBox x:Name="UseProxy" Content="{loc:Tr Text='使用代理服务器（自定义加速）'}" Margin="3,4,0,9"/>

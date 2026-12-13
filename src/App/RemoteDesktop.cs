@@ -17,10 +17,16 @@ internal static class RemoteDesktop
             "server port:i:" + server.Port,
             "prompt for credentials:i:0",
             "authentication level:i:2",
-            "screen mode id:i:1",
+            server.RdpDisplay?.FullScreen == true ? "screen mode id:i:2" : "screen mode id:i:1",
             "smart sizing:i:1",
             "redirectclipboard:i:1"
         };
+        if (server.RdpDisplay is { Width: int width, Height: int height })
+        {
+            lines.Add($"desktopwidth:i:{width}");
+            lines.Add($"desktopheight:i:{height}");
+            lines.Add("dynamic resolution:i:0");
+        }
         if (server.Username.Length > 0) lines.Add("username:s:" + server.Username);
         return string.Join("\r\n", lines) + "\r\n";
     }

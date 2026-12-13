@@ -7,7 +7,7 @@ namespace SshWorkbench.Core.Importing;
 
 public enum ConnectionSource { FinalShell, OpenSsh, PuTTY, WinScp, Xshell, RemoteDesktop, Csv }
 public sealed record ConnectionCandidate(string Name, string Host, int Port, string User, string Folder = "",
-    ProtocolKind Protocol = ProtocolKind.Ssh, bool Key = false, bool Proxy = false)
+    ProtocolKind Protocol = ProtocolKind.Ssh, bool Key = false, bool Proxy = false, RdpDisplaySettings? RdpDisplay = null)
 {
     public string Note => string.Join("、", new[] { Proxy ? "需设置网络" : "", Key ? "需选择私钥" : "",
         User == "" && Protocol == ProtocolKind.Ssh ? "需填用户名" : "" }.Where(s => s.Length > 0));
@@ -111,7 +111,7 @@ public static class ConnectionImport
             }
             next.Servers.Add(new(Guid.NewGuid(), row.Name, row.Host, row.Port, row.User, parent,
                 row.Key ? AuthenticationKind.PrivateKey : AuthenticationKind.Password, ImportId:id,
-                ImportNote:row.Note.Length == 0 ? null : row.Note, RequiresProxy:row.Proxy, Protocol:row.Protocol));
+                ImportNote:row.Note.Length == 0 ? null : row.Note, RequiresProxy:row.Proxy, Protocol:row.Protocol, RdpDisplay:row.RdpDisplay));
         }
         return next;
     }
@@ -196,9 +196,22 @@ public static class ConnectionImport
 
     private static void Rdp(string text, string name, string folder, Action<ConnectionCandidate> add)
     {
-        var entries = text.Split('\n').Select(l => l.Trim().Split(':',3)).Where(p => p.Length == 3)
-            .Where(p => p[0].ToLowerInvariant() is "full address" or "username" or "server port" or "gatewayhostname")
-            .ToDictionary(p => p[0],p => p[2],IgnoreCase);
+        var entries = new Dictionary<string,string>(IgnoreCase);
+        foreach (var line in text.Split('\n'))
+        {
+            var parts = line.Trim().Split(':', 3);
+            if (parts.Length != 3) continue;
+            switch (parts[0].ToLowerInvariant())
+            {
+                case "full address" or "username" or "server port" or "gatewayhostname":
+                    entries.Add(parts[0], parts[2]);
+                    break;
+                case "desktopwidth" or "desktopheight" or "screen mode id":
+                    if (parts[1].Equals("i", StringComparison.OrdinalIgnoreCase))
+                        entries[parts[0]] = parts[2].Trim();
+                    break;
+            }
+        }
         string host = entries.GetValueOrDefault("full address","");
         string port = entries.GetValueOrDefault("server port","");
         if (host.Contains(':') && (host.StartsWith('[') ? host.Contains("]:") : host.Count(c => c == ':') == 1))
@@ -206,8 +219,14 @@ public static class ConnectionImport
             int colon = host.LastIndexOf(':');
             port = host[(colon+1)..]; host = host[..colon];
         }
+        bool fullScreen = entries.GetValueOrDefault("screen mode id") == "2";
+        RdpDisplaySettings? display = fullScreen ? new(FullScreen:true) : null;
+        if (int.TryParse(entries.GetValueOrDefault("desktopwidth"), out int width) &&
+            int.TryParse(entries.GetValueOrDefault("desktopheight"), out int height) &&
+            RdpDisplaySettings.IsValidSize(width, height))
+            display = new(width, height, fullScreen);
         add(new(name,host,Port(port,3389),entries.GetValueOrDefault("username",""),folder,ProtocolKind.Rdp,
-            Proxy:Set(entries.GetValueOrDefault("gatewayhostname",""))));
+            Proxy:Set(entries.GetValueOrDefault("gatewayhostname","")), RdpDisplay:display));
     }
 
     private static void Sessions(ConnectionSource source, string text, string filename, string folder,

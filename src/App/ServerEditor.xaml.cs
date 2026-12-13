@@ -9,6 +9,66 @@ namespace SshWorkbench.Desktop;
 
 internal partial class ServerEditor : Window
 {
+    private static readonly (int Width, int Height)[] Resolutions =
+    [
+        (800, 600), (1024, 768), (1280, 720), (1280, 800), (1280, 1024), (1366, 768),
+        (1440, 900), (1600, 900), (1680, 1050), (1920, 1080), (1920, 1200),
+        (2560, 1440), (2560, 1600), (3440, 1440), (3840, 2160)
+    ];
+
+    internal void SetDisplay(RdpDisplaySettings? display)
+    {
+        string[] choices = [Ui.T("系统默认"), .. Resolutions.Select(r => $"{r.Width} × {r.Height}"), Ui.T("自定义")];
+        Resolution.ItemsSource = choices;
+        RdpFullScreen.IsChecked = display?.FullScreen == true;
+        int selected = 0;
+        (string Width, string Height)? draft = null;
+        if (display is { Width: int width, Height: int height })
+        {
+            selected = Array.IndexOf(Resolutions, (width, height)) + 1;
+            if (selected == 0)
+            {
+                selected = choices.Length - 1;
+                draft = (width.ToString(), height.ToString());
+            }
+        }
+        bool custom = false;
+        Resolution.SelectionChanged += (_, _) =>
+        {
+            int index = Resolution.SelectedIndex;
+            if (index < 0) return;
+            if (custom) draft = (RdpWidth.Text, RdpHeight.Text);
+            custom = index == choices.Length - 1;
+            RdpWidth.IsEnabled = RdpHeight.IsEnabled = custom;
+            if (custom)
+            {
+                // Start with the last preset when switching to custom for the first time.
+                if (draft is { } previous) (RdpWidth.Text, RdpHeight.Text) = previous;
+                else if (RdpWidth.Text.Length == 0) (RdpWidth.Text, RdpHeight.Text) = ("1920", "1080");
+            }
+            else if (index == 0) RdpWidth.Text = RdpHeight.Text = "";
+            else
+            {
+                var size = Resolutions[index - 1];
+                RdpWidth.Text = size.Width.ToString();
+                RdpHeight.Text = size.Height.ToString();
+            }
+        };
+        Resolution.SelectedIndex = selected;
+    }
+
+    internal RdpDisplaySettings? ReadDisplay()
+    {
+        bool fullScreen = RdpFullScreen.IsChecked == true;
+        if (Resolution.SelectedIndex == 0)
+            return fullScreen ? new RdpDisplaySettings(FullScreen: true) : null;
+        int.TryParse(RdpWidth.Text, out int width);
+        int.TryParse(RdpHeight.Text, out int height);
+        var display = new RdpDisplaySettings(width, height, fullScreen);
+        display.Validate();
+        return display;
+    }
+
     internal ServerEditor()
     {
         InitializeComponent();
@@ -36,6 +96,7 @@ internal static partial class Dialogs
     {
         var w = new ServerEditor { Owner = owner, Title = original == null ? Ui.T("新建连接") : Ui.T("编辑连接") };
         w.Protocol.SelectedIndex = original?.Protocol == ProtocolKind.Rdp ? 1 : 0;
+        w.SetDisplay(original?.RdpDisplay);
         w.ProfileName.Text = original?.Name ?? "";
         w.Host.Text = original?.Host ?? "";
         w.Port.Text = original?.Port.ToString() ?? "22";
@@ -84,7 +145,7 @@ internal static partial class Dialogs
             var ssh = rdp ? Visibility.Collapsed : Visibility.Visible;
             w.Auth.Visibility = w.MethodLabel.Visibility = w.Advanced.Visibility = w.KeyLabel.Visibility = w.KeyRow.Visibility = ssh;
             w.TerminalItem.Visibility = w.ProxyItem.Visibility = w.TunnelItem.Visibility = ssh;
-            w.DesktopInfo.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpDisplayPanel.Visibility = w.DesktopInfo.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
             w.KeyRow.IsEnabled = key;
             w.PasswordLabel.Visibility = w.Password.Visibility = !rdp && !key ? Visibility.Visible : Visibility.Collapsed;
             w.KeepHint.Visibility = !rdp && !key && original is { Authentication: AuthenticationKind.Password, Protocol: ProtocolKind.Ssh } &&
@@ -113,6 +174,7 @@ internal static partial class Dialogs
                 bool rdp = w.Protocol.SelectedIndex == 1;
                 if ((!rdp && account.Length == 0) || account.Any(char.IsControl))
                     throw new ArgumentException(Ui.T("请填写有效的 SSH 用户名。"));
+                var display = rdp ? w.ReadDisplay() : null;
                 bool useKey = !rdp && w.Auth.SelectedIndex == 1;
                 string? key = selectKey == null ? w.KeyPath.Text.Trim() : selection?.Path;
                 if (useKey && selection?.Id == null && !File.Exists(key))
@@ -130,7 +192,7 @@ internal static partial class Dialogs
                     RequiresProxy: original?.RequiresProxy == true && w.ConfirmDirect.IsChecked != true && options.Route is null,
                     Protocol: rdp ? ProtocolKind.Rdp : ProtocolKind.Ssh, Route: options.Route, Forwards: options.Rules,
                     ManagedKeyId: useKey ? selection?.Id : null, Notes: string.IsNullOrWhiteSpace(w.Notes.Text) ? null : w.Notes.Text,
-                    EnableExecChannel: w.Exec.IsChecked == true);
+                    EnableExecChannel: w.Exec.IsChecked == true, RdpDisplay: display);
                 result = new(profile, rdp || useKey ? null : w.Password.Password);
                 w.DialogResult = true;
             }

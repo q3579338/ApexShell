@@ -46,6 +46,14 @@ internal static partial class Program
         Write("group/desk.rdp","full address:s:[2001:db8::12]:3391\nusername:s:demo\n",Encoding.Unicode);
         if (ConnectionImport.Read(ConnectionSource.RemoteDesktop,root,current).Rows.Single() is not { Protocol:ProtocolKind.Rdp,Port:3391,Host:"2001:db8::12" })
             throw new Exception("RDP IPv6 mismatch.");
+        var displayFile = Write("display.rdp","full address:s:desk.example.org\ndesktopwidth:i:1024\ndesktopwidth:i:1830\ndesktopheight:i:1020\nscreen mode id:i:2\n");
+        var displayRows = ConnectionImport.Read(ConnectionSource.RemoteDesktop,displayFile,current).Rows;
+        var displayWorkspace = ConnectionImport.Merge(current,ConnectionSource.RemoteDesktop,displayRows);
+        if (displayWorkspace.Servers.Single(p => p.Host == "desk.example.org").RdpDisplay != new RdpDisplaySettings(1830,1020,true))
+            throw new Exception("RDP import dropped display settings.");
+        var invalidSize = Write("invalid-size.rdp","full address:s:desk2.example.org\ndesktopwidth:i:9000\ndesktopheight:i:1080\n");
+        if (ConnectionImport.Read(ConnectionSource.RemoteDesktop,invalidSize,current).Rows.Single().RdpDisplay != null)
+            throw new Exception("Out-of-range RDP size should use system defaults.");
         var csv = Write("servers.csv","名称,主机,端口,用户名,分组,协议,密码\n\"测试,主机\",demo.example.org,22,demo,亚洲/开发,SSH,fixture-ignored\n另一个,demo.example.org,22,demo,,SSH,\n桌面,desktop.example.org,,guest,办公,RDP,\n无效,x,70000,,,SSH,\n其他,abc,21,,,FTP,");
         var read = ConnectionImport.Read(ConnectionSource.Csv,csv,current);
         if (read is not { Duplicates:1, Invalid:1, Unsupported:1 } || read.Rows.Count != 2 || read.Rows[1].Port != 3389)

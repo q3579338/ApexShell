@@ -750,7 +750,7 @@ internal static partial class Program
                 CheckPortableFiles(data);
                 CheckMasterDialog(data);
                 CheckBackupDialog(window, data, destination);
-                await CheckServerEditor(data);
+                await CheckServerEditor(data, destination);
                 await CheckVlessLibrary(data);
                 await CheckVlessDetails(data, destination);
                 await CheckOptionalMaster(window, data);
