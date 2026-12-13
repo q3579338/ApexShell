@@ -208,14 +208,17 @@
       </DockPanel>
     </Border>
     <Grid x:Name="LowerPane" Grid.Row="1">
-    <Grid x:Name="FileArea" Background="White">
-      <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition/><RowDefinition Height="21"/></Grid.RowDefinitions>
+    <Grid x:Name="FileArea" Background="White" PreviewKeyDown="FileAreaKeyDown">
+      <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="21"/></Grid.RowDefinitions>
       <DockPanel Margin="6,0">
         <Button Content="{loc:Tr Text='打开 SFTP'}" x:Name="SftpReconnectButton" DockPanel.Dock="Right" Click="SftpReconnectClicked"
                 Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
         <DockPanel x:Name="FileToolbar" IsEnabled="False" VerticalAlignment="Center" MaxWidth="970" HorizontalAlignment="Left"
                    Width="{Binding ActualWidth,ElementName=FileArea}">
           <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="4,0,0,0">
+            <Button x:Name="FileFilterButton" Click="ShowFileFilter" Style="{StaticResource FileTool}" ToolTip="{loc:Tr Text='筛选当前目录 (Ctrl+F)'}" AutomationProperties.Name="{loc:Tr Text='筛选当前目录 (Ctrl+F)'}">
+              <Path Style="{StaticResource ToolIcon}" Data="{StaticResource SearchIcon}"/>
+            </Button>
             <Button Click="FileHistoryClicked" Style="{StaticResource DockAction}" Content="{loc:Tr Text='历史'}" ToolTip="{loc:Tr Text='快速访问文件和目录 (Alt+↓)'}" Padding="7,0" MinHeight="23" Height="23" Margin="0,0,3,0" FontSize="13"/>
             <Button Click="RefreshFilesClicked" Style="{StaticResource FileTool}" ToolTip="{loc:Tr Text='刷新文件列表 (F5)'}" AutomationProperties.Name="{loc:Tr Text='刷新文件列表'}">
               <Path Style="{StaticResource ToolIcon}" Data="{StaticResource RefreshIcon}"/>
@@ -259,7 +262,17 @@
           </TextBox>
         </DockPanel>
       </DockPanel>
-      <Grid Grid.Row="1">
+      <DockPanel x:Name="FileFilterBar" Grid.Row="1" Visibility="Collapsed" Margin="6,0,6,4" MaxWidth="970">
+        <TextBlock Text="{loc:Tr Text='按文件名筛选'}" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12"/>
+        <Button x:Name="ClearFileFilter" DockPanel.Dock="Right" Style="{StaticResource FileTool}" Click="ClearFileFilterClicked"
+                ToolTip="{loc:Tr Text='清除并关闭筛选 (Esc)'}" AutomationProperties.Name="{loc:Tr Text='清除并关闭筛选 (Esc)'}">
+          <Path Style="{StaticResource ToolIcon}" Data="{StaticResource CloseIcon}" Width="11" Height="11"/>
+        </Button>
+        <TextBlock x:Name="FileFilterCount" DockPanel.Dock="Right" Margin="8,0" VerticalAlignment="Center" FontSize="12"/>
+        <TextBox x:Name="FileFilter" Height="23" MinHeight="21" Padding="6,0" FontSize="13" TextChanged="FileFilterChanged"
+                 AutomationProperties.Name="{loc:Tr Text='按文件名筛选'}"/>
+      </DockPanel>
+      <Grid Grid.Row="2">
         <Grid.ColumnDefinitions>
           <ColumnDefinition x:Name="FolderWidth" Width="180" MinWidth="98" MaxWidth="400"/>
           <ColumnDefinition x:Name="FolderGap" Width="5"/>
@@ -428,10 +441,10 @@
       </DataGrid>
       <Border Grid.Column="2" BorderBrush="#89B0D4" BorderThickness="1,1,0,0" IsHitTestVisible="False"/>
       </Grid>
-      <Border x:Name="FileLoading" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#F4FFFFFF" BorderThickness="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" CornerRadius="3" Padding="12,6">
+      <Border x:Name="FileLoading" Grid.Row="2" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#F4FFFFFF" BorderThickness="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" CornerRadius="3" Padding="12,6">
         <TextBlock Text="{Binding Text, ElementName=FileStatus}" Foreground="{StaticResource WorkspaceMutedBrush}" TextTrimming="CharacterEllipsis"/>
       </Border>
-      <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
+      <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
         <DockPanel Margin="6,0">
 
           <Button x:Name="QueueButton" Click="QueueClicked" Content="{loc:Tr Text='传输队列'}" Padding="7,0" DockPanel.Dock="Right" MinHeight="20" Style="{StaticResource QuietButton}" FontSize="12"/>

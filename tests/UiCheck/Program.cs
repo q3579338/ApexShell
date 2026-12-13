@@ -152,6 +152,41 @@ internal static partial class Program
                     Console.WriteLine("PASS minimum window keeps menu and quick search visible and restores wide sidebar.");
                 }
                 finally { Ui.SetLanguage("zh-CN"); }
+                var systemDesktop = window.OpenSystemDesktop;
+                var opened = new List<Guid>();
+                window.OpenSystemDesktop = (server, _) => opened.Add(server.Id);
+                try
+                {
+                    void KeyAt(UIElement control, Key key) =>
+                        control.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(control)!, Environment.TickCount, key)
+                            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    search.Text = "RDP-";
+                    window.UpdateLayout();
+                    search.Focus();
+                    KeyAt(search, Key.Enter);
+                    window.UpdateLayout();
+                    if (opened.Count != 0 || grid.SelectedIndex != 0 || grid.Items.Count < 2)
+                        throw new Exception("Ambiguous search opened a server or did not select the first row.");
+                    var resultRow = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0);
+                    var editButton = Visuals<Button>(resultRow).Single(b => Equals(b.ToolTip, Ui.T("编辑连接")));
+                    KeyAt(editButton, Key.Enter);
+                    if (opened.Count != 0) throw new Exception("Quick Connect intercepted Enter on an edit button.");
+                    if (FocusManager.GetFocusedElement(window) is not DataGridCell cell || !resultRow.IsAncestorOf(cell))
+                        throw new Exception($"Quick Connect did not focus the first cell: {FocusManager.GetFocusedElement(window)?.GetType().Name}.");
+                    KeyAt(cell, Key.Enter);
+                    if (opened.Count != 1 || opened[0] != ((ConnectionRow)grid.SelectedItem).Server.Id)
+                        throw new Exception("Quick Connect did not open the selected result exactly once.");
+                    KeyAt(grid, Key.Escape);
+                    if (search.SelectedText != "RDP-") throw new Exception("Escape did not return to the search field.");
+                    search.Text = "RDP-04";
+                    KeyAt(search, Key.Down);
+                    if (opened.Count != 1 || grid.SelectedIndex != 0) throw new Exception("Down auto-connected.");
+                    KeyAt(search, Key.Enter);
+                    if (opened.Count != 2 || opened[1] != ((ConnectionRow)grid.Items[0]).Server.Id)
+                        throw new Exception("Single-result Enter failed.");
+                    Console.WriteLine("PASS Quick Connect disambiguation, Down, Enter, Escape and edit-button routing with a fake RDP client.");
+                }
+                finally { window.OpenSystemDesktop = systemDesktop; }
                 search.Text = "测试环境";
                 if (grid.Items.Count != 2) throw new InvalidOperationException("Group search did not find descendants.");
                 search.Clear();
@@ -285,6 +320,12 @@ internal static partial class Program
                         if (tree.SelectedItem is not ServerTreeNode { Server: not null } || grid.IsVisible) throw new Exception("Failed to select a host.");
                         window.ProtocolFilter.SelectedIndex = 2;
                         if (VisibleCount() != 6) throw new Exception("RDP filter failed.");
+                        window.SelectAllVisible();
+                        if (tree.Items.Cast<ServerTreeNode>().Any(n => n.IsGroup && n.IsMarked) ||
+                            !Equals(window.MenuRemove.Header, Ui.F($"删除选中的 {6} 项…")) ||
+                            !Equals(window.MenuConnect.Header, Ui.F($"打开选中的 {6} 条连接")))
+                            throw new Exception("Filtered selection includes groups or misses matched desktops.");
+                        Console.WriteLine("PASS filtered select-all excludes ancestor groups and hidden servers.");
                         window.ProtocolFilter.SelectedIndex = 1;
                         if (VisibleCount() != 19) throw new Exception("SSH filter failed.");
                         window.ShowDeleted.IsChecked = true;
@@ -380,6 +421,12 @@ internal static partial class Program
                 var create = typeof(MainWindow).GetMethod("CreateSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 ToggleSidebar();
                 pane = (SessionPane)create.Invoke(window, [host])!;
+                window.UpdateLayout();
+                var createFolder = new ShortcutChord(0x4E, ModifierKeys.Control | ModifierKeys.Shift);
+                if (!MainWindow.IsFileShortcut(createFolder, pane.FileGrid) || MainWindow.IsFileShortcut(createFolder, pane.TerminalWeb) ||
+                    !MainWindow.IsFileShortcut(new ShortcutChord(0x46, ModifierKeys.Control), pane.RemoteLocation))
+                    throw new Exception("Incorrect file view shortcut scope.");
+                Console.WriteLine("PASS Ctrl+Shift+N reserved for the file grid only, Ctrl+F scoped to the SFTP area.");
                 if (!window.Sidebar.IsVisible || window.ManagerTab.IsVisible || window.HomeFooter.IsVisible)
                     throw new Exception("Session view did not open the full-height sidebar or clear the home chrome.");
                 secondPane = (SessionPane)create.Invoke(window, [store.Load().Servers[1]])!;

@@ -85,7 +85,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        RemoteDesktop.RemoveTunnelFilesOnExit();
+        RemoteDesktop.RemoveLaunchFilesOnExit();
         vault?.Dispose();
         folderLease?.Dispose();
         instance?.Dispose();

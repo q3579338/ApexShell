@@ -185,10 +185,12 @@ public partial class SessionPane
                 }
             }
             if (closed || token.IsCancellationRequested) return;
+            if (cleaned != currentPath) ResetFileFilter();
             currentPath = cleaned;
             RememberPath(cleaned, true);
             RemoteLocation.Text = currentPath;
             FileGrid.ItemsSource = rows;
+            if (FileFilterBar.Visibility == Visibility.Visible) UpdateFileFilter();
             SyncDirectoryTree(cleaned,entries);
             int count = entries.Count;
             SetFileStatus(() => completed is null ? Ui.F($"{count} 个项目") : Ui.F($"{completed()}  ·  {count} 个项目"));
@@ -471,6 +473,7 @@ public partial class SessionPane
         await RunFileActionAsync(() => Ui.T("正在重命名…"), async (remote, token) =>
         {
             await remote.RenameAsync(selected.Entry.Path, RemoteFiles.Combine(currentPath, name), token);
+            ForgetCutEntry(selected.Entry.Path);
             changed = true;
         });
         if (changed) await NavigateAsync(currentPath, () => Ui.T("已重命名"));
@@ -489,6 +492,7 @@ public partial class SessionPane
             {
                 token.ThrowIfCancellationRequested();
                 await remote.RemoveAsync(entry.Path, entry.Directory && !entry.SymbolicLink, token);
+                ForgetCutEntry(entry.Path);
                 removed++;
             }
         });
@@ -513,6 +517,8 @@ public partial class SessionPane
         FileToolbar.IsEnabled = false;
         SftpReconnectButton.Visibility = Visibility.Collapsed;
         FileGrid.ItemsSource = null;
+        cutEntries = [];
+        ResetFileFilter();
         ClearDirectoryTree();
         currentPath = RemoteLocation.Text = "/";
         SetFileStatus(() => Ui.T("SFTP 已关闭。"));

@@ -32,6 +32,37 @@ internal static partial class Program
         }, store.Vault);
         var legacy = JsonFile.Read<ServerProfile>(legacyPath, store.Vault)!;
         CheckOutput(legacy, null);
+        var title = "办公桌面 07";
+        string? firstPath = null, secondPath = null;
+        var named = legacy with { Name = title };
+        try
+        {
+            RemoteDesktop.Open(named, store.DirectoryPath, info =>
+            {
+                firstPath = info.ArgumentList.Single();
+                if (Path.GetFileName(firstPath) != title + ".rdp" || !File.Exists(firstPath))
+                    throw new Exception("mstsc did not get a readable connection title.");
+                RemoteDesktop.Open(named, store.DirectoryPath, other =>
+                {
+                    secondPath = other.ArgumentList.Single();
+                    if (Path.GetDirectoryName(firstPath) == Path.GetDirectoryName(secondPath) || !File.Exists(firstPath) ||
+                        Path.GetFileName(secondPath) != title + ".rdp" || !File.Exists(secondPath))
+                        throw new Exception("Same-name RDP launches collided.");
+                    return null;
+                });
+                throw new Exception("Expected launch failure.");
+            });
+        }
+        catch (IOException) when (secondPath != null) { }
+        if (secondPath == null || Directory.Exists(Path.GetDirectoryName(firstPath)) || Directory.Exists(Path.GetDirectoryName(secondPath)))
+            throw new Exception("RDP failure left temporary files.");
+        foreach (var example in new[] { "../a:b\\c", "NUL.txt", "COM1", " . ", "desk.rdp", new string('x', 79) + "😀" })
+        {
+            var name = RemoteDesktop.DesktopFileName(example);
+            if (RemoteFiles.LocalChild("", name) != name || name.Length > 85 || name.EndsWith(".rdp.rdp") || name.Contains('�'))
+                throw new Exception("Invalid RDP filename.");
+        }
+        Console.WriteLine("PASS readable mstsc titles, simultaneous duplicate names, invalid names and launch failure cleanup.");
         CheckOutput(legacy with { RdpDisplay = new(8192, 200) }, new(8192, 200));
         foreach (var size in new RdpDisplaySettings[] { new(199, 900), new(1600, 8193), new(1600, null), new(null, 900) })
         {

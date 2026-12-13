@@ -180,9 +180,10 @@ internal static partial class Program
             await CheckDirectoryTracking(pane, destination);
             pane.FileGrid.SelectedIndex = 0;
             pane.FileGrid.SelectAll();
-            var menuArgs = (ContextMenuEventArgs)Activator.CreateInstance(typeof(ContextMenuEventArgs), BindingFlags.NonPublic | BindingFlags.Instance,
-                null, [pane.FileGrid, true, -1d, -1d], null)!;
-            pane.FileGrid.RaiseEvent(menuArgs);
+            static void OpenFileMenu(SessionPane target) =>
+                target.FileGrid.RaiseEvent((ContextMenuEventArgs)Activator.CreateInstance(typeof(ContextMenuEventArgs),
+                    BindingFlags.NonPublic | BindingFlags.Instance, null, [target.FileGrid, true, -1d, -1d], null)!);
+            OpenFileMenu(pane);
             if (pane.FileGrid.SelectedItems.Count != 2 || !pane.DownloadRemote.IsEnabled || !pane.RemoveRemote.IsEnabled ||
                 !pane.CutRemote.IsEnabled || !pane.MoveRemote.IsEnabled || pane.ExternalRemote.IsEnabled || pane.RenameRemote.IsEnabled || !pane.CopyRemotePath.IsEnabled || !pane.UploadRemote.IsEnabled)
                 throw new Exception("File menu did not preserve the selected rows or adjust its actions.");
@@ -197,12 +198,21 @@ internal static partial class Program
                 throw new Exception("Terminal menu state mismatch.");
             Console.WriteLine("PASS eleven terminal menu entries, connected state, selection and copy.");
             var sample = pane.FileGrid.Items.Cast<SessionPane.FileRow>().Single(x=>x.Entry.Name=="sample.txt").Entry;
+            pane.FileGrid.SelectedItem = pane.FileGrid.Items.Cast<SessionPane.FileRow>().Single(x => x.Entry == sample);
+            OpenFileMenu(pane);
+            pane.CutRemote.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,pane.CutRemote));
+            pane.FileGrid.UnselectAll();
+            pane.CutRemote.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,pane.CutRemote));
+            OpenFileMenu(pane);
+            if (!pane.PasteRemote.IsEnabled) throw new Exception("Empty cut lost the pending file move.");
             var root = RemoteFiles.Parent(sample.Path);
             var targetDir = RemoteFiles.Combine(root, "documents");
             await pane.MoveEntries([sample],targetDir,()=>false);
             if (pane.FileGrid.Items.Count != 2) throw new Exception("Move ignored cancellation.");
             await pane.MoveEntries([sample],targetDir,()=>true);
             if (pane.FileGrid.Items.Count != 1) throw new Exception("Move failed: "+pane.FileStatus.Text);
+            OpenFileMenu(pane);
+            if (pane.PasteRemote.IsEnabled) throw new Exception("Moved file stayed in the cut list.");
             await pane.MoveEntries([sample],targetDir,()=>true);
             if (!pane.FileStatus.Text.Contains("目标已存在")) throw new Exception("Missing conflict guard: "+pane.FileStatus.Text);
             await pane.MoveEntries([sample with { Path = RemoteFiles.Combine(targetDir,sample.Name) }], root,()=>true);
@@ -251,6 +261,12 @@ internal static partial class Program
             try { await pane.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
             finally { watch.Stop(); }
             if (prompted || pane.ActiveShell == null) throw new Exception("Reimport prompted again or failed SSH authentication.");
+            for (int i = 0; i < 120 && (pane.FileGrid.Items.Count == 0 || !pane.FileToolbar.IsEnabled); i++) await Task.Delay(50);
+            pane.FileGrid.SelectedIndex = 0;
+            OpenFileMenu(pane);
+            pane.CutRemote.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,pane.CutRemote));
+            OpenFileMenu(pane);
+            if (!pane.PasteRemote.IsEnabled) throw new Exception("No pending cut before disconnect.");
             var originalShell = pane.ActiveShell;
             await pane.TerminalWeb.ExecuteScriptAsync("terminal.paste('fixture-disconnect');" + pressEnter);
             for (int i = 0; i < 50 && pane.ActiveShell != null; i++) await Task.Delay(50);
@@ -259,6 +275,10 @@ internal static partial class Program
             await pane.TerminalWeb.ExecuteScriptAsync(pressEnter);
             for (int i = 0; i < 120 && pane.ActiveShell == null; i++) await Task.Delay(50);
             if (pane.ActiveShell == null || pane.ActiveShell == originalShell) throw new Exception("Disconnected Enter did not reconnect.");
+            for (int i = 0; i < 120 && (pane.FileGrid.Items.Count == 0 || !pane.FileToolbar.IsEnabled); i++) await Task.Delay(50);
+            OpenFileMenu(pane);
+            if (!pane.FileToolbar.IsEnabled || pane.PasteRemote.IsEnabled) throw new Exception("SFTP reconnect retained a stale cut.");
+            Console.WriteLine("PASS SFTP cut preserved on empty selection, removed on move and cleared on reconnect.");
             Console.WriteLine("PASS live Enter reaches the loopback PTY and disconnected Enter opens a fresh authenticated session.");
             Console.WriteLine("PASS repeat FinalShell folder import followed by SSH login using the previously saved workbench credential, without another prompt.");
             await CheckManagedKeyWorkspace(data, destination, keyFile, host.Port, fingerprint, phrase);

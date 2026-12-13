@@ -86,8 +86,38 @@ internal static partial class Program
         if (!Visuals<System.Windows.Shapes.Path>(pane.RemoteTree).Any(element => element.Fill is System.Windows.Media.SolidColorBrush brush &&
             brush.Color.ToString() is "#FFFFF7D2" or "#FFFBDA79")) throw new Exception("Missing folder icons.");
         CaptureElement(pane.FileArea,Path.Combine(destination,"live-folders-125.png"));
+        var source = pane.FileGrid.ItemsSource;
+        pane.FileGrid.SelectedItem = pane.FileGrid.Items.Cast<SessionPane.FileRow>().Single(x => x.Name == "report.json");
+        Click(pane,"FileFilterButton");
+        pane.FileFilter.Text = "YaMl";
+        if (!pane.FileFilterBar.IsVisible || pane.FileGrid.Items.Cast<SessionPane.FileRow>().Single().Name != "settings.yaml" ||
+            pane.FileGrid.SelectedItems.Count != 0 || pane.DownloadButton.IsEnabled || pane.FileFilterCount.Text != "1 / 3" ||
+            !ReferenceEquals(source,pane.FileGrid.ItemsSource) || !docs.Children.Single(x => x.Path == path).Children.Any(x => x.Name == "logs"))
+            throw new Exception("Local file filtering changed the source, hid a tree node or kept a hidden selection.");
+        pane.FileArea.UpdateLayout();
+        CaptureElement(pane.FileArea,Path.Combine(destination,"live-file-filter-125.png"));
+        pane.RefreshRemote.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,pane.RefreshRemote));
+        await WaitPath(path,1);
+        if (ReferenceEquals(source,pane.FileGrid.ItemsSource) || pane.FileFilter.Text != "YaMl" || pane.FileFilterCount.Text != "1 / 3")
+            throw new Exception("Same-directory refresh lost the file filter.");
+        pane.FileFilter.Text = "absent.fixture";
+        if (pane.FileGrid.Items.Count != 0 || pane.FileFilterCount.Text != "0 / 3")
+            throw new Exception("Empty file filter result was not shown.");
+        var escape = new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(pane.FileFilter)!,Environment.TickCount,Key.Escape)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        pane.FileFilter.RaiseEvent(escape);
+        if (!escape.Handled || pane.FileFilterBar.IsVisible || pane.FileGrid.Items.Count != 3)
+            throw new Exception("Escape did not close the filter and restore the file list.");
+        Click(pane,"FileFilterButton");
+        pane.FileFilter.Text = "logs";
+        Click(pane,"ClearFileFilter");
+        if (pane.FileFilterBar.IsVisible || pane.FileGrid.Items.Count != 3) throw new Exception("Clear filter failed.");
+        Click(pane,"FileFilterButton");
+        pane.FileFilter.Text = "report";
         Row(docs).IsSelected = true;
         await WaitPath("/documents",1);
+        if (pane.FileFilterBar.IsVisible || pane.FileFilter.Text.Length != 0) throw new Exception("Filter leaked to another folder.");
+        Console.WriteLine("PASS SFTP local name filter, hidden selection, full tree, refresh, no matches, Escape, clear and folder change.");
         var hidden = docs.Children.Single(t=>t.Path==path);
         Row(hidden).IsSelected = true;
         await WaitPath(path,3);

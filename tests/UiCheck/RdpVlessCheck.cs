@@ -23,6 +23,9 @@ internal static partial class Program
             string path = info.ArgumentList.Single();
             var lines = File.ReadAllLines(path, Encoding.Unicode);
             string Value(string prefix) => lines.Single(l => l.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+            var expected = Value("username:s:") == a.Username ? a : b;
+            if (Path.GetFileName(path) != RemoteDesktop.DesktopFileName(expected.Name))
+                throw new Exception("RDP proxy lost its connection title.");
             int port = int.Parse(Value("server port:i:"));
             if (Value("full address:s:") != $"127.0.0.1:{port}" ||
                 Value("prompt for credentials:i:") != "1" || Value("authentication level:i:") != "2" ||
@@ -71,7 +74,7 @@ internal static partial class Program
             await client.GetStream().WriteAsync(new byte[] { 44 });
             await Task.Delay(500);
             if (right.Pending()) throw new Exception("Unavailable VLESS node caused direct RDP fallback.");
-            RemoteDesktop.RemoveTunnelFilesOnExit();
+            RemoteDesktop.RemoveLaunchFilesOnExit();
             if (File.Exists(second.Path)) throw new Exception("Stale desktop file after exit.");
             Console.WriteLine("PASS stale/deleted search results, exit cleanup, mixed batch persisted, two native mstsc configurations, distinct concurrent loopback VLESS destinations, independent exit, upstream failure without direct fallback.");
         }

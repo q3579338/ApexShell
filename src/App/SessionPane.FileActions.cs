@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using SshWorkbench.Core;
 
@@ -10,6 +11,50 @@ public partial class SessionPane
 {
     private RemoteEntry[] cutEntries = [];
     private RemoteEntry[] SelectedFiles() => FileGrid.SelectedItems.Cast<FileRow>().Select(x => x.Entry).ToArray();
+    private IEnumerable<FileRow> DirectoryRows => FileGrid.ItemsSource?.OfType<FileRow>() ?? [];
+
+    private void FileAreaKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F && FileToolbar.IsEnabled)
+            ShowFileFilter(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Escape && FileFilterBar.IsVisible)
+            ClearFileFilterClicked(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
+    private void ShowFileFilter(object sender, RoutedEventArgs e)
+    {
+        FileFilterBar.Visibility = Visibility.Visible;
+        UpdateFileFilter();
+        FileFilter.Focus();
+        FileFilter.SelectAll();
+    }
+
+    private void ClearFileFilterClicked(object sender, RoutedEventArgs e)
+    {
+        ResetFileFilter();
+        FileGrid.Focus();
+    }
+
+    private void ResetFileFilter()
+    {
+        FileFilterBar.Visibility = Visibility.Collapsed;
+        FileFilter.Clear();
+    }
+
+    private void FileFilterChanged(object sender, TextChangedEventArgs e) => UpdateFileFilter();
+
+    private void UpdateFileFilter()
+    {
+        if (FileGrid?.ItemsSource is not FileRow[] rows) return;
+        var term = FileFilter.Text;
+        var view = CollectionViewSource.GetDefaultView(rows);
+        view.Filter = term.Length == 0 ? null : item => ((FileRow)item).Name.Contains(term, StringComparison.OrdinalIgnoreCase);
+        if (FileGrid.SelectedItems.Cast<FileRow>().Any(row => !row.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            FileGrid.UnselectAll();
+        FileFilterCount.Text = $"{FileGrid.Items.Count} / {rows.Length}";
+    }
 
     private void FileKeys(object sender, KeyEventArgs e)
     {
@@ -70,9 +115,16 @@ public partial class SessionPane
 
     private void CutRemoteClicked(object sender, RoutedEventArgs e)
     {
+        if (FileGrid.SelectedItems.Count == 0) return;
         cutEntries = SelectedFiles();
         int count = cutEntries.Length;
         SetFileStatus(() => Ui.F($"已剪切 {count} 项，请在此会话的目标目录粘贴。"));
+    }
+
+    private void ForgetCutEntry(string path)
+    {
+        if (cutEntries.Length != 0)
+            cutEntries = cutEntries.Where(x => x.Path != path && !x.Path.StartsWith(path + "/", StringComparison.Ordinal)).ToArray();
     }
 
     private async void PasteRemoteClicked(object sender, RoutedEventArgs e) => await MoveEntries(cutEntries,currentPath);
@@ -102,7 +154,7 @@ public partial class SessionPane
             {
                 await remote.RenameAsync(item.Path, RemoteFiles.Combine(dest,item.Name), token);
                 moved++;
-                cutEntries = cutEntries.Where(x => x.Path != item.Path).ToArray();
+                ForgetCutEntry(item.Path);
             }
         });
         if (moved > 0)
@@ -144,7 +196,7 @@ public partial class SessionPane
                     var dir = visit.Folder ? visit.Path : RemoteFiles.Parent(visit.Path);
                     await NavigateAsync(dir,fromUser:true);
                     if (visit.Folder || dir != currentPath) return;
-                    var row = FileGrid.Items.OfType<FileRow>().FirstOrDefault(x => x.Entry.Path == visit.Path && !x.Entry.Directory);
+                    var row = DirectoryRows.FirstOrDefault(x => x.Entry.Path == visit.Path && !x.Entry.Directory);
                     if (row == null) SetFileStatus(() => Ui.T("历史文件已移动或不存在。"));
                     else await EditFileAsync(row.Entry);
                 };

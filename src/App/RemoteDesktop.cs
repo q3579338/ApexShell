@@ -8,12 +8,12 @@ namespace SshWorkbench.Desktop;
 
 internal static class RemoteDesktop
 {
-    private static readonly ConcurrentDictionary<string, byte> ActiveTunnels = new();
-    internal static bool HasActiveTunnels => !ActiveTunnels.IsEmpty;
+    private static readonly ConcurrentDictionary<string, bool> LaunchFiles = new();
+    internal static bool HasActiveTunnels => LaunchFiles.Any(file => file.Value);
 
-    internal static void RemoveTunnelFilesOnExit()
+    internal static void RemoveLaunchFilesOnExit()
     {
-        foreach (var path in ActiveTunnels.Keys) TryRemove(path);
+        foreach (var path in LaunchFiles.Keys) TryRemove(path);
     }
 
     internal static string Configuration(ServerProfile server, int? localPort = null)
@@ -45,7 +45,10 @@ internal static class RemoteDesktop
     }
 
     public static void Open(ServerProfile server, string directory) =>
-        Launch(directory, Configuration(server), Process.Start, null);
+        Open(server, directory, Process.Start);
+
+    internal static void Open(ServerProfile server, string directory, Func<ProcessStartInfo, Process?> start) =>
+        Launch(directory, server.Name, Configuration(server), start, null);
 
     internal static async Task OpenViaNodeAsync(ServerProfile server, string directory, PortableVault? vault,
         Func<ProcessStartInfo, Process?> start, CancellationToken token)
@@ -54,20 +57,41 @@ internal static class RemoteDesktop
         try
         {
             token.ThrowIfCancellationRequested();
-            Launch(directory, Configuration(server, tunnel.Port), start, tunnel);
+            Launch(directory, server.Name, Configuration(server, tunnel.Port), start, tunnel);
         }
         catch { tunnel.Dispose(); throw; }
     }
 
-    private static void Launch(string directory, string content, Func<ProcessStartInfo, Process?> start, IDisposable? tunnel)
+    // mstsc uses the file stem in its title. Keep uniqueness in the parent directory.
+    internal static string DesktopFileName(string name)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(directory, "rdp")).FullName;
-        var path = Path.Combine(folder, $"{Guid.NewGuid():N}.rdp");
+        var invalid = Path.GetInvalidFileNameChars();
+        var stem = new StringBuilder();
+        foreach (var rune in name.Trim().EnumerateRunes())
+        {
+            if (stem.Length + rune.Utf16SequenceLength > 80) break;
+            if (Rune.IsControl(rune) || rune.IsBmp && invalid.Contains((char)rune.Value))
+                stem.Append('_');
+            else if (Rune.GetUnicodeCategory(rune) != System.Globalization.UnicodeCategory.Format)
+                stem.Append(rune.ToString());
+        }
+        var title = stem.ToString().Trim(' ', '.');
+        if (title.EndsWith(".rdp", StringComparison.OrdinalIgnoreCase)) title = title[..^4].TrimEnd(' ', '.');
+        if (title.Length == 0) title = "ApexShell";
+        try { return RemoteFiles.LocalChild("", title + ".rdp"); }
+        catch (IOException) { return "_" + title + ".rdp"; } // Windows device name
+    }
+
+    private static void Launch(string directory, string name, string content, Func<ProcessStartInfo, Process?> start, IDisposable? tunnel)
+    {
+        var folder = Path.Combine(directory, "rdp", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, DesktopFileName(name));
+        Directory.CreateDirectory(folder);
         try
         {
             File.WriteAllText(path, content, Encoding.Unicode);
             var process = start(LaunchConfiguration(path)) ?? throw new IOException(Ui.T("无法启动 Windows 远程桌面。"));
-            if (tunnel != null) ActiveTunnels.TryAdd(path, 0);
+            LaunchFiles.TryAdd(path, tunnel != null);
             _ = CleanupAsync(process, path, tunnel);
         }
         catch
@@ -92,14 +116,18 @@ internal static class RemoteDesktop
             finally
             {
                 TryRemove(path);
-                if (tunnel != null) ActiveTunnels.TryRemove(path, out _);
             }
         }
     }
 
     private static void TryRemove(string path)
     {
-        try { File.Delete(path); }
+        LaunchFiles.TryRemove(path, out _);
+        try
+        {
+            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: false);
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }

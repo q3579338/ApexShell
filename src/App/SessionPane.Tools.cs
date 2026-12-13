@@ -439,7 +439,7 @@ public partial class SessionPane
         int space = prefix.LastIndexOf(' ');
         if (space >= 0)
         {
-            var names = FileGrid.Items.OfType<FileRow>().Where(row => row.Name.StartsWith(prefix[(space + 1)..], StringComparison.Ordinal))
+            var names = DirectoryRows.Where(row => row.Name.StartsWith(prefix[(space + 1)..], StringComparison.Ordinal))
                 .Where(row => !row.Name.Any(char.IsControl))
                 .Select(row => prefix[..(space + 1)] + ShellQuote(row.Name + (row.Entry.Directory ? "/" : "")));
             matches = matches.Concat(names);

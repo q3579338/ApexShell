@@ -177,13 +177,40 @@ public partial class MainWindow : Window
 
     private async void SearchKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) SearchBox.Clear();
-        else if (e.Key == Key.Enter && ConnectionGrid.Items.Count > 0)
+        if (e.Key == Key.Escape) { SearchBox.Clear(); e.Handled = true; return; }
+        if (e.Key is not (Key.Enter or Key.Down) || ConnectionGrid.Items.Count == 0) return;
+        e.Handled = true;
+        if (e.IsRepeat) return;
+        var first = (ConnectionRow)ConnectionGrid.Items[0];
+        if (e.Key == Key.Enter && ConnectionGrid.Items.Count == 1)
         {
-            e.Handled = true;
-            var row = ConnectionGrid.SelectedItem as ConnectionRow ?? (ConnectionRow)ConnectionGrid.Items[0];
-            await OpenDirectoryRowAsync(row);
+            await OpenDirectoryRowAsync(first);
+            return;
         }
+        // A partial search can match unrelated servers. Show the target before connecting.
+        ConnectionGrid.SelectedItem = first;
+        ConnectionGrid.CurrentCell = new DataGridCellInfo(first, ConnectionGrid.Columns[0]);
+        var column = ConnectionGrid.Columns[0];
+        ConnectionGrid.ScrollIntoView(first, column);
+        ConnectionGrid.UpdateLayout();
+        // DataGridRow is not focusable by default. Arrow keys and Enter need a cell.
+        if (column.GetCellContent(first)?.Parent is not DataGridCell cell || !cell.Focus())
+            ConnectionGrid.Focus();
+    }
+
+    // The window receives preview events before the SFTP view, including in split and detached tabs.
+    internal static bool IsFileShortcut(ShortcutChord chord, object? source)
+    {
+        bool folder = chord.VirtualKey == 0x4E && chord.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+        bool filter = chord is { VirtualKey: 0x46, Modifiers: ModifierKeys.Control };
+        if ((!folder && !filter) || source is not Visual visual) return false;
+        for (DependencyObject? item = visual; item != null; item = VisualTreeHelper.GetParent(item))
+            if (item is SessionPane pane)
+            {
+                Visual scope = folder ? pane.FileGrid : pane.FileArea;
+                return visual == scope || scope.IsAncestorOf(visual);
+            }
+        return false;
     }
 
     private void WindowKeyDown(object sender, KeyEventArgs e)
@@ -201,6 +228,7 @@ public partial class MainWindow : Window
             return;
         }
         var chord = ShortcutChord.From(e);
+        if (IsFileShortcut(chord, e.OriginalSource)) return;
         if (!shortcutMap.TryGetValue(chord.Code, out var action))
         {
             // Legacy aliases belong to the desktop UI. In an SSH terminal ^K and ^M are input.
@@ -352,9 +380,16 @@ public partial class MainWindow : Window
 
     private async void DirectoryKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || ConnectionGrid.SelectedItem is not ConnectionRow row) return;
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            return;
+        }
+        if (e.Key != Key.Enter || OnRowButton(e.OriginalSource) || ConnectionGrid.SelectedItem is not ConnectionRow row) return;
         e.Handled = true;
-        await OpenDirectoryRowAsync(row);
+        if (!e.IsRepeat) await OpenDirectoryRowAsync(row);
     }
 
     private void ShowDirectory()

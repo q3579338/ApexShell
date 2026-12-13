@@ -29,6 +29,20 @@ public partial class MainWindow
         SetMarks([]);
     }
 
+    // Groups in a filtered view can also contain hidden connections. Never include
+    // those groups implicitly in a range, clipboard operation, or bulk delete.
+    private IEnumerable<ServerTreeNode> RangeTargets(IEnumerable<ServerTreeNode> rows) =>
+        !string.IsNullOrWhiteSpace(ManagerSearch.Text) || ProtocolFilter.SelectedIndex > 0
+            ? rows.Where(n => !n.IsGroup) : rows;
+
+    internal void SelectAllVisible()
+    {
+        if (directory is null) return;
+        var targets = RangeTargets(directory.VisibleNodes()).ToArray();
+        rangeAnchor = targets.FirstOrDefault();
+        SetMarks(targets);
+    }
+
     private void MarkTreeNode(ServerTreeNode node, ModifierKeys modifiers)
     {
         bool additive = modifiers.HasFlag(ModifierKeys.Control);
@@ -38,7 +52,7 @@ public partial class MainWindow
             int start = rows.IndexOf(rangeAnchor), end = rows.IndexOf(node);
             if (start >= 0 && end >= 0)
             {
-                var range = rows.Skip(Math.Min(start, end)).Take(Math.Abs(start - end) + 1);
+                var range = RangeTargets(rows.Skip(Math.Min(start, end)).Take(Math.Abs(start - end) + 1));
                 SetMarks(additive ? markedNodes.Concat(range) : range);
                 return;
             }
@@ -90,9 +104,7 @@ public partial class MainWindow
         }
         if (e.Key == Key.A && modifiers == ModifierKeys.Control)
         {
-            var visible = directory.VisibleNodes();
-            rangeAnchor ??= visible.FirstOrDefault();
-            SetMarks(visible);
+            SelectAllVisible();
             e.Handled = true;
             return;
         }

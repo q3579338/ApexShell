@@ -93,7 +93,7 @@ public partial class SessionPane : UserControl
         UpdatePanelHint();
         UpdateQueueLabel();
         foreach (var row in transfers.Rows) row.RefreshLabels();
-        foreach (var row in FileGrid.Items.OfType<FileRow>()) row.RefreshLanguage();
+        foreach (var row in DirectoryRows) row.RefreshLanguage();
         UpdateInputHint();
         if (ready.Task.IsCompletedSuccessfully) Post(new { type = "language", strings = TerminalStrings() });
         // SetState also closes monitors and resets directory tracking on disconnect.
