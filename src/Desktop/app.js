@@ -22,7 +22,17 @@ function configure(){
   bind("nodes",()=>nodeManager());bind("batchRoute",()=>assignNodes(selectedServers()));
   bind("rdpRoutes",desktopManager);
   bind("addGroup",()=>groupEditor());
-  for(const id of ["newServer","addServer","newTab"])bind(id,()=>serverEditor());
+  for(const id of ["newServer","addServer"])bind(id,()=>serverEditor());
+  bind("newTab",()=>quickFocus(true));bind("folders",folderMenu);bind("directoryTools",connectionTools);
+  document.querySelector(".tableWrap").oncontextmenu=e=>{
+    if(!e.target.closest("tr,button,input"))connectionTools(e);
+  };
+  $("tabs").addEventListener("wheel",e=>{
+    if(!e.deltaY||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||$("modal").open||app.tabs.size<2||!app.active)return;
+    const keys=[...app.tabs.keys()],i=keys.indexOf(app.active),id=keys[i+Math.sign(e.deltaY)];
+    e.preventDefault();
+    if(id)activate(id);
+  },{passive:false});
   bind("sideToggle",()=>toggleSidebar());
   bind("filesTab",()=>showDock("files"));bind("cmdTab",()=>showDock("commands"));
   bind("collapse",()=>showDock(app.dock));bind("interrupt",()=>{const t=currentTab();send(t,"\x03");t?.term.focus();});
@@ -40,10 +50,16 @@ function configure(){
     if(e.key==="Escape")currentTab()?.term.focus();
   });
   $("search").oninput=e=>{
-    app.filter=e.target.value.trim().toLowerCase();app.group=null;renderTree();renderHome();
+    directory.filterFolded=false;app.filter=e.target.value.trim().toLowerCase();app.group=null;renderTree();renderHome();
   };
   $("search").onkeydown=guard(e=>{
+    if(e.isComposing||e.keyCode===229)return;
     if(e.key==="Escape"){$("search").value=app.filter="";renderTree();renderHome();currentTab()?.term.focus();}
+    if(e.key==="ArrowDown"&&homeRows().length){
+      e.preventDefault();activate(null);
+      const first=$("rows").firstElementChild;
+      first?.click();first?.focus();return;
+    }
     if(e.key==="Enter"){
       const rows=homeRows();
       if(rows.length===1)return connect(rows[0]);activate(null);
@@ -59,7 +75,7 @@ function configure(){
     }
   });
   window.apex.subscribe(guard(onBridge));
-  setInterval(pollMonitor,5000);
+  setInterval(pollMonitor,3000);
   showDock("files",false);
 }
 async function start(){

@@ -1,0 +1,20 @@
+#commands #commandSearch{height:29px;padding:3px 6px;flex:1}
+#commands .commandList{container-type:inline-size}
+#commands #shortcuts .bar{max-width:100%}
+#shortcuts button:first-child{min-width:0}
+#shortcuts button.icon{flex:none}
+#fields .commandSource{height:min(178px,30vh);font:13px/1.5 "Apex Mono",monospace;tab-size:4}
+#fields .commandParameter{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;overflow-wrap:anywhere}
+#fields .commandParameter input[aria-invalid=true]{border-color:#b63025}
+.commandEchoList{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.commandEcho{display:grid;gap:4px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:10px}
+.commandEcho button.plain{color:var(--blue);justify-content:start;text-align:left;white-space:normal;overflow-wrap:anywhere}
+@container (max-width:310px){
+  #commands .commandList .tools{gap:1px;padding-inline:3px}
+  #commands #newCommand{padding-inline:4px}
+  #commands #newCommand svg{display:none}
+  #commands #commandGroups{height:29px;padding:2px}
+}
+@container (max-width:245px){
+  #commands #newCommandGroup{display:none}
+}

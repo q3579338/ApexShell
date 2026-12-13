@@ -68,6 +68,38 @@ function notify(message) {
   toastTimer=setTimeout(()=>$("toast").hidden=true,4400);
 }
 function status(text){ $("status").textContent=text; $("status").title=text; }
+function columnGrip(th,minimum,maximum,resize){
+  const grip=el("i","columnGrip");
+  grip.title="拖动调宽，双击复位";grip.tabIndex=0;
+  grip.setAttribute("role","separator");grip.setAttribute("aria-orientation","vertical");
+  grip.setAttribute("aria-valuemin",String(minimum));grip.setAttribute("aria-valuemax",String(maximum));
+  grip.setAttribute("aria-keyshortcuts","ArrowLeft ArrowRight Enter");
+  const adjust=(width,save)=>{
+    const size=width===0?0:Math.max(minimum,Math.min(maximum,Math.round(width)));
+    resize(size,save);
+    grip.setAttribute("aria-valuenow",String(th.offsetWidth));
+  };
+  grip.onfocus=()=>{
+    grip.setAttribute("aria-label",th.textContent.trim());
+    grip.setAttribute("aria-valuenow",String(th.offsetWidth));
+  };
+  grip.onpointerdown=e=>{
+    if(e.button!==0)return;
+    e.preventDefault();grip.setPointerCapture(e.pointerId);
+    const x=e.clientX,width=th.offsetWidth;
+    grip.onpointermove=event=>{
+      if(grip.hasPointerCapture(event.pointerId))adjust(Math.max(1,width+event.clientX-x),false);
+    };
+  };
+  grip.onlostpointercapture=()=>{grip.onpointermove=null;resize(null,true);};
+  grip.ondblclick=()=>adjust(0,true);
+  grip.onkeydown=e=>{
+    if(!["ArrowLeft","ArrowRight","Enter"].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+    e.preventDefault();e.stopPropagation();
+    adjust(e.key==="Enter"?0:th.offsetWidth+(e.key==="ArrowRight"?1:-1)*(e.shiftKey?1:10),true);
+  };
+  return grip;
+}
 function menu(event,items){
   event.preventDefault();
   const node=$("context"); node.replaceChildren();

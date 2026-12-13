@@ -34,8 +34,6 @@
 .connections th[aria-sort=descending]:after{content:" ↓"}
 .connections th:last-child{text-align:right}
 .connections th:last-child .icon{height:26px;padding:2px}
-.connections .columnGrip{position:absolute;z-index:2;right:0;top:5px;bottom:5px;width:8px;cursor:col-resize;border-right:1px solid #cdd1d4}
-.connections .columnGrip:hover{border-right:2px solid #528dc1}
 .connections :is(th,td){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .connections.without1 tr>:nth-child(2),.connections.without2 tr>:nth-child(3),.connections.without3 tr>:nth-child(4),
 .connections.without4 tr>:nth-child(5),.connections.without5 tr>:nth-child(6),.connections.without6 tr>:nth-child(7){display:none}

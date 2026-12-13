@@ -37,9 +37,41 @@ function syncFileSelection(t){
   }
   $("fileAll").checked=!!items.length&&items.length===view.visible.length;
   $("fileAll").indeterminate=!!items.length&&items.length<view.visible.length;
-  $("download").disabled=!items.length||!canQueue(t)||!!t.listing;
+  $("download").disabled=!items.length||items.some(f=>f.symbolicLink)||!canQueue(t)||!!t.listing;
   $("download").title=items.length?"下载选中的 "+items.length+" 项":"下载所选项目";
   $("fileCount").textContent=(items.length?"选中 "+items.length+" · ":"")+view.visible.length+" / "+(t.listed?.length||0);
+}
+function selectFileRow(t,index,add,range){
+  const view=fileView(t),path=view.visible[index].path;
+  if(!add)view.selection.clear();
+  if(range&&view.anchor!=null){
+    for(const entry of view.visible.slice(Math.min(view.anchor,index),Math.max(view.anchor,index)+1))view.selection.add(entry.path);
+  }else{
+    if(add&&view.selection.has(path))view.selection.delete(path);else view.selection.add(path);
+    view.anchor=index;
+  }
+  syncFileSelection(t);
+}
+function openRemote(t,item){
+  if(!activeFileTab(t)||t.listing||t.changing||!t.listed?.includes(item))return;
+  if(item.symbolicLink)throw new Error(tr("请打开链接的实际目标。","Open the link target directly.","請開啟連結的實際目標。"));
+  return item.directory?browseDirectory(t,item.path):editRemote(t,item);
+}
+const remoteKinds=new Map([
+  ["yaml","YAML 文件"],["yml","YAML 文件"],["json","JSON 文件"],["py","Python 文件"],
+  ["log","日志文件"],["txt","文本文档"],["sh","Shell 脚本"],["md","Markdown"],
+  ["conf","配置文件"],["ini","配置文件"],["toml","配置文件"],["html","HTML 文件"],["js","JavaScript"],
+  ...["gz","tar","zip","xz"].map(ext=>[ext,"压缩文件"]),
+  ...["png","jpg","jpeg"].map(ext=>[ext,"图像文件"])
+]);
+function remoteKind(item){
+  if(item.symbolicLink)return uiText("链接");
+  if(item.directory)return uiText("文件夹");
+  const dot=item.name.lastIndexOf(".");
+  return uiText(dot<0?"普通文件":remoteKinds.get(item.name.slice(dot+1).toLowerCase())||"普通文件");
+}
+function remoteOwner(item){
+  return item.owner==="0 / 0"?"root/root":item.owner?.replace(" / ","/")||"—";
 }
 function renderFiles(){
   const t=currentTab(),live=t?.stage==="connected",on=app.dock==="files"&&!$("dock").classList.contains("closed");
@@ -58,10 +90,12 @@ function renderFiles(){
   if(t.listing)return;
   const fragment=document.createDocumentFragment(),query=view.filter.toLowerCase();
   view.visible=(t.listed||[]).filter(f=>(view.hidden||!f.name.startsWith("."))&&f.name.toLowerCase().includes(query));
+  const collator=new Intl.Collator(undefined,{numeric:true});
+  const value=view.sort==="kind"?remoteKind:view.sort==="owner"?remoteOwner:item=>item[view.sort];
   view.visible.sort((a,b)=>{
     if(a.directory!==b.directory)return a.directory?-1:1;
-    const x=a[view.sort],y=b[view.sort];
-    const diff=typeof x==="number"?x-y:String(x).localeCompare(String(y),undefined,{numeric:true});
+    const x=value(a),y=value(b);
+    const diff=typeof x==="number"?x-y:collator.compare(x,y);
     return (view.ascending?1:-1)*(diff||a.name.localeCompare(b.name));
   });
   if(!view.visible.length&&t.listed?.length&&!t.fileError)$("fileMessage").textContent="没有符合当前筛选条件的项目。";
@@ -72,36 +106,37 @@ function renderFiles(){
     mark.setAttribute("aria-label","选择 "+f.name);
     const name=cell(f.name,icon(f.directory?"folder":f.symbolicLink?"external":"file",f.directory?"folder":""));
     name.prepend(mark);
-    row.append(name,cell(f.directory?"—":formatSize(f.size)),
-      cell(new Date(f.modifiedUtc).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})),cell(f.mode));
-    row.onclick=e=>{
-      const add=e.ctrlKey||e.metaKey||e.target===mark;
-      if(!add)view.selection.clear();
-      if(e.shiftKey&&view.anchor!=null){
-        for(const entry of view.visible.slice(Math.min(view.anchor,i),Math.max(view.anchor,i)+1))view.selection.add(entry.path);
-      }else{
-        if(add&&view.selection.has(f.path))view.selection.delete(f.path);else view.selection.add(f.path);
-        view.anchor=i;
-      }
-      syncFileSelection(t);
-    };
+    row.append(name,cell(f.directory?"—":formatSize(f.size)),cell(remoteKind(f)),
+      cell(new Date(f.modifiedUtc).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})),cell(f.mode),cell(remoteOwner(f)));
+    row.onclick=e=>selectFileRow(t,i,e.ctrlKey||e.metaKey||e.target===mark,e.shiftKey);
     row.tabIndex=0;
-    row.ondblclick=guard(e=>{if(e.target!==mark)return f.directory?browseDirectory(t,f.path):download(t,f);});
+    row.ondblclick=guard(e=>{if(e.target!==mark&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey)return openRemote(t,f);});
     row.oncontextmenu=e=>{if(!view.selection.has(f.path))row.click();fileMenu(e,t,selectedFiles(t));};
     row.onkeydown=guard(e=>{
-      if(e.isComposing||e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.defaultPrevented)return;
-      if(e.key===" "||e.key==="Enter"){e.preventDefault();row.click();}
-      if(e.key==="Enter")return f.directory?browseDirectory(t,f.path):editRemote(t,f);
-      if(e.key==="ArrowDown"||e.key==="ArrowUp"){
-        e.preventDefault();const next=e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling;
-        if(next){next.focus();next.click();}
+      if(e.isComposing||e.keyCode===229||e.altKey||e.defaultPrevented)return;
+      const add=e.ctrlKey||e.metaKey;
+      if(e.key==="Enter"&&!add&&!e.shiftKey){
+        e.preventDefault();
+        if(e.repeat||view.selection.size>1)return;
+        row.click();return openRemote(t,f);
+      }
+      if(e.key===" "){
+        e.preventDefault();if(!e.repeat)selectFileRow(t,i,add||e.target===mark,e.shiftKey);
+      }
+      if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){
+        e.preventDefault();
+        const next=e.key==="Home"?0:e.key==="End"?view.visible.length-1:i+(e.key==="ArrowUp"?-1:1);
+        if(!wrap.rows[next])return;
+        if(e.shiftKey&&view.anchor==null)view.anchor=i;
+        wrap.rows[next].focus();
+        if(!add||e.shiftKey)selectFileRow(t,next,add,e.shiftKey);
       }
     });
     fragment.append(row);
   }
   wrap.append(fragment);syncFileSelection(t);
 }
-async function listFiles(t,path,cursor){
+async function listFiles(t,path,cursor,reconnect=false){
   if(!t||t.stage!=="connected"||t.listing)return;
   const view=fileView(t);
   if(path)path=absoluteDir(path);
@@ -109,8 +144,9 @@ async function listFiles(t,path,cursor){
   t.listing=true;t.fileError=null;
   if(t===currentTab())renderFiles();
   try{
-    const result=await api("sftp.list",{sessionId:t.id,path});
-    if(t.stage!=="connected")return;
+    const result=await api("sftp.list",{sessionId:t.id,path,reconnect});
+    if(t.stage!=="connected"||app.tabs.get(t.id)!==t)return;
+    if(reconnect){view.folders.clear();view.cut=[];}
     const dir=absoluteDir(result.path);
     if(t.dir!==dir){view.filter="";view.searching=false;}
     t.dir=dir;t.selected=null;t.listed=result.entries;
@@ -125,7 +161,7 @@ async function listFiles(t,path,cursor){
     updateFolders(t,dir,t.listed);
     if(t===currentTab())$("path").value=dir;
     return true;
-  }catch(e){t.fileError=e.message;if(t===currentTab())notify(e.message);}
+  }catch(e){t.fileError=uiText(e.message);if(t===currentTab())notify(t.fileError);}
   finally{t.listing=false;if(t===currentTab())renderFiles();}
 }
 async function transfer(method,args,message,job){

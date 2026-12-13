@@ -35,10 +35,13 @@ const createKey=()=>require("node:crypto").generateKeyPairSync("rsa",{modulusLen
 fs.writeFileSync(replacement,createKey());
 for(const [id,name,secret_key_id] of [["alpha","测试站 Alpha",1],["beta","测试站 Beta",1],["gamma","测试站 Gamma",2]])
   fs.writeFileSync(path.join(conn,id+"_connect_config.json"),JSON.stringify({id,name,host:id+".example.org",user_name:"demo",authentication_type:2,secret_key_id}));
-let queueSource=local,extraBatch=null;
-dialog.showOpenDialog=async(_,options)=>({filePaths:[options.title.includes("备份")?backup:
+let queueSource=local,extraBatch=null,pickerCaption;
+dialog.showOpenDialog=async(_,options)=>{
+  pickerCaption=options.title;
+  return {filePaths:[options.title.includes("备份")?backup:
   options.title.includes("配置文件夹")?source:options.title.includes("本地私钥")?replacement:
-  options.title.includes("背景图片")?path.join(out,"connections.png"):queueSource,...(extraBatch&&options.properties.includes("multiSelections")?[extraBatch]:[])]});
+  options.title.includes("背景图片")?path.join(out,"connections.png"):queueSource,...(extraBatch&&options.properties.includes("multiSelections")?[extraBatch]:[])]};
+};
 dialog.showSaveDialog=async(_,options)=>({filePath:options.title.includes("备份")?backup:path.join(out,"received.txt")});
 let rdp=false,proxiedFile=null,rejectClient=false;
 shell.openPath=async file=>{
@@ -67,7 +70,11 @@ function fixture(){
 }
 async function test(w){
   const wc=w.webContents;
-  const ev=source=>wc.executeJavaScript(source);
+  const ev=async source=>{
+    const origin=new Error("Renderer check failed");
+    try{return await wc.executeJavaScript(source);}
+    catch(err){origin.message=err.message;throw origin;}
+  };
   const errors=[];
   wc.on("console-message",(_,details)=>{if(details?.level==="error")errors.push(details.message);});
   const wait=async expr=>{
@@ -178,6 +185,18 @@ async function test(w){
   await click("#dismiss");await closed();
   log("PASS terminal find, live preferences, keyboard rebinding, split, dashboard, parameterized draft and explicit target review");
   await click("#filesTab");await shot("ssh");
+  await wait("currentTab().dir&&!currentTab().listing");
+  const terminalSnapshot=()=>ev(`api("app.liveTargets").then(items=>{
+    const t=currentTab(),stamp=items.find(x=>x.id===t.id&&x.here)?.stamp;
+    return {id:t.id,stage:t.stage,dir:t.dir,stamp};
+  })`);
+  const beforeReconnect=await terminalSnapshot();
+  assert(beforeReconnect.stamp&&beforeReconnect.stage==="connected"&&beforeReconnect.dir);
+  await click("#fileOptions");
+  await ev("[...document.querySelectorAll('#context button')].find(b=>b.textContent==='重新连接 SFTP').click();void 0");
+  await wait("$('toast').textContent==='已重新连接 SFTP。'");
+  assert.deepEqual(await terminalSnapshot(),beforeReconnect);
+  log("PASS explicit SFTP reconnect keeps live terminal and current folder");
   await click("#batch");await modal("多机上传");
   assert.equal(await ev("document.querySelectorAll('.targets input').length"),2);
   await ev("document.querySelectorAll('.targets input').forEach(c=>c.click())");
@@ -236,6 +255,11 @@ async function test(w){
   await wait("$('problem').textContent.includes('另一窗口')");
   assert.equal(await ev("document.querySelector('#fields textarea').value"),"keep draft");await click("#dismiss");await closed();
   log("PASS stale editor refused without losing draft after another window saved");
+  await ev("stageConnections([app.state.servers[0]],false).then(()=>true)");
+  for(let i=0;i<40&&!await peer("app.state.clipboard?.serverCount===1");i++)await pause(30);
+  assert(await peer("app.state.clipboard?.serverCount===1"));
+  assert.equal(await peer("app.state.clipboard.token"),await ev("app.state.clipboard.token"));
+  log("PASS cross-window connection clipboard token");
   await ev("$('manualCommand').value='fixture-compare';document.querySelector('#sendManual select').value='all';void 0");
   await click("#sendManual button");await modal("确认群发");
   assert.equal(await ev("document.querySelectorAll('.targets label:not([hidden])').length"),1);
@@ -244,6 +268,19 @@ async function test(w){
   await click("#fields > .check:last-child input");await ok();await modal("群发回显对比");
   assert(await ev("$('fields').textContent.includes('回环结果')&&commandBuffer.last.length===2&&commandBuffer.last.every(x=>x.text.includes('回环结果'))"));
   await shot("compare");await ok();await closed();
+  // A stale reviewed target must not receive input, even if its tab ID still exists.
+  const skipped=await ev(`api("app.broadcast",{sessionIds:[currentTab().id],sessionStamps:["outdated"],data:base64("fixture-check\\r")})`);
+  assert.equal(skipped.sent,0);assert.equal(skipped.failures.length,1);
+  await ev("$('manualCommand').value='fixture-delayed-echo';document.querySelector('#sendManual select').value='all';void 0");
+  await click("#sendManual button");await modal("确认群发");
+  await click("#fields > .check input");await click("#fields > .check:last-child input");await ok();
+  await modal("群发回显对比");
+  await wait("commandBuffer.last.length===2&&commandBuffer.last.every(x=>x.text.includes('first-part'))");
+  await pause(1050);
+  await action("刷新回显");
+  await wait("commandBuffer.last.every(x=>x.text.includes('late-part')&&x.state==='prompt')");
+  await ok();await closed();
+  log("PASS changed session stamps rejected, cross-window delayed output refresh without re-sending");
   const restoredPort=await peer("currentTab().server.port");
   assert(await ev("(()=>{const s='A'.repeat(79)+' '+'B'.repeat(4200)+'Z';const b={length:Math.ceil(s.length/80),getLine:i=>i*80<s.length?{isWrapped:i>0,translateToString:trim=>{const t=s.slice(i*80,i*80+80);return trim?t.trimEnd():t;}}:null};return logicalLine(b,0)===s;})()"));
   const parallel=await Promise.all([ev("api('app.search',{query:'回环结果'})"),peer("api('app.search',{query:'回环结果'})")]);
@@ -391,6 +428,22 @@ async function test(w){
   await ok();await closed();
   assert(await ev("app.state.trash.length===0&&app.state.servers.length===3&&app.state.servers.filter(s=>s.hasPassword).length===2"));
   log("PASS terminal encoding, multi-selection, recycle and restore with saved identities");
+  await ev("mutate('group.save',{name:'测试文件夹'}).then(()=>true)");
+  await ev("mutate('group.save',{name:'子目录',parentId:app.state.groups.at(-1).id}).then(()=>true)");
+  await ev("mutate('server.move',{ids:app.state.servers.map(s=>s.id),groupId:app.state.groups.at(-1).id}).then(()=>true)");
+  await ev("document.querySelector('#tree [data-kind=group]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));void 0");
+  await ev("[...document.querySelectorAll('#context button')].find(b=>b.textContent==='复制').click();void 0");
+  await wait("app.state.clipboard?.serverCount===3");
+  await ev("document.querySelector('#tree .item').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));void 0");
+  await ev("[...document.querySelectorAll('#context button')].find(b=>b.textContent==='粘贴到根目录').click();void 0");
+  await wait("app.state.servers.length===6&&app.state.groups.length===4&&app.state.servers.slice(3).every(s=>!s.hasPassword)");
+  await ev("void removeGroup(app.state.groups.find(g=>g.name==='测试文件夹 (2)'))");await modal("删除分组");
+  await click("#actions .danger");await closed();await wait("app.state.trash.length===1");await ev("void showTrash()");await modal("回收站");
+  await ev("(()=>{const findDeleted=document.querySelector('#fields input[type=search]');findDeleted.value='测试站二';findDeleted.dispatchEvent(new Event('input'));})()");
+  await wait("document.querySelector('.trashBranch')?.open&&document.querySelectorAll('.trashBranch .item').length===4");
+  await shot("trash-preview");await click(".trashList input");await ok();await closed();
+  assert(await ev("app.state.trash.length===0&&app.state.servers.length===6"));
+  log("PASS connection clipboard through native bridge, nested trash search, restore with original references");
   await ev("mutate('workspace.create',{name:'排队测试'}).then(()=>true)");
   const net=require("node:net"),held=[];
   let hold=true;
@@ -431,9 +484,11 @@ async function test(w){
     await ev("mutate('settings.save',{...prefs(),uiLanguage:'"+lang+"'}).then(()=>true)");
     await wait("$('newServer').textContent.includes('"+title+"')");
     assert.equal(await ev("app.state.servers.at(-1).name"),"在线演示站");
+    await ev("api('app.pick',{kind:'source'}).then(()=>true)");
+    assert.equal(pickerCaption,({"en":"Choose files to upload","zh-TW":"選取上傳檔案","zh-CN":"选择上传文件"})[lang]);
     if(lang==="en")await shot("english");
   }
-  log("PASS English, Traditional and Simplified Chinese switching without editing user data");
+  log("PASS English, Traditional and Simplified Chinese in renderer and native file picker without editing user data");
   await ev("mutate('server.save',{id:app.state.servers[0].id,clearPassword:true}).then(()=>true)");
   const silent=() => BrowserWindow.getAllWindows().filter(win=>win!==w);
   await ev("api('app.window')");

@@ -4,6 +4,39 @@
 // the Windows catalogs. Only UI controls listed below use this dictionary.
 const {uiText,syncLanguage,tr}=(()=>{
   const messages=new Map([
+    ["类型",["Type","類型"]],["用户/用户组",["User/Group","使用者/群組"]],
+    ["链接",["Link","連結"]],["文件夹",["Folder","資料夾"]],["普通文件",["File","一般檔案"]],
+    ["YAML 文件",["YAML file","YAML 檔案"]],["JSON 文件",["JSON file","JSON 檔案"]],
+    ["Python 文件",["Python file","Python 檔案"]],["日志文件",["Log file","記錄檔"]],
+    ["文本文档",["Text document","文字文件"]],["Shell 脚本",["Shell script","Shell 指令碼"]],
+    ["配置文件",["Config file","設定檔"]],["HTML 文件",["HTML file","HTML 檔案"]],
+    ["压缩文件",["Archive","壓縮檔"]],["图像文件",["Image","圖片檔"]],
+    ["重新连接 SFTP",["Reconnect SFTP","重新連線 SFTP"]],
+    ["已重新连接 SFTP。",["SFTP reconnected.","已重新連線 SFTP。"]],
+    ["当前有文件操作，请完成或取消后再重连 SFTP。",["Finish or cancel the current file operation before reconnecting SFTP.","請完成或取消目前的檔案操作，再重新連線 SFTP。"]],
+    ["未能读取最近连接。",["Could not read recent connections.","無法讀取最近連線。"]],
+    ["分组与回收站",["Folders and Trash","群組與資源回收筒"]],
+    ["连接排序与操作",["Sort and manage connections","連線排序與操作"]],
+    ["新标签页 · 快速连接",["New tab · Quick connect","新增分頁 · 快速連線"]],
+    ["分辨率",["Resolution","解析度"]],
+    ["系统默认",["System default","系統預設"]],
+    ["自定义",["Custom","自訂"]],
+    ["请输入自定义分辨率的宽度和高度。",["Enter the custom width and height.","請輸入自訂解析度的寬度和高度。"]],
+    ["搜索已删除的分组或连接",["Search deleted folders and connections","搜尋已刪除的群組或連線"]],
+    ["粘贴到根目录",["Paste at root","貼至根目錄"]],
+    ["全部展开",["Expand all","全部展開"]],
+    ["全部折叠",["Collapse all","全部摺疊"]],
+    ["按访问时间排序",["Most recently used","依存取時間排序"]],
+    ["按名称排序",["Sort by name","依名稱排序"]],
+    ["按主机排序",["Sort by host","依主機排序"]],
+    ["按分组排序",["Sort by folder","依群組排序"]],
+    ["恢复原有顺序",["Original order","恢復原本順序"]],
+    ["源项目已改变，请重新选择。",["The source changed. Select it again.","來源項目已變更，請重新選擇。"]],
+    ["请先复制或剪切连接或分组。",["Copy or cut a connection or folder first.","請先複製或剪下連線或群組。"]],
+    ["删除所选项目",["Delete selected items","刪除所選項目"]],
+    ["选择私钥…",["Choose a private key…","選擇私鑰…"]],
+    ["为此连接选择私钥",["Choose a private key for this connection","為此連線選擇私鑰"]],
+    ["单按 Alt 或按 Alt + ↑ 打开命令历史",["Tap Alt (Option) or press Alt + ↑ for command history","按一下 Alt 或按 Alt + ↑ 開啟命令歷程"]],
     ["续传",["Resume","續傳"]],
     ["待续传",["Ready to resume","待續傳"]],
     ["全部类型",["All types","全部類型"]],
@@ -790,11 +823,11 @@ const {uiText,syncLanguage,tr}=(()=>{
   }
 
   const fixed=[
-    "#menu","#search","#left .section>b","#nodes","#addGroup","#addServer","#tree",
+    "#menu","#folders","#directoryTools","#search","#left .section>b","#nodes","#addGroup","#addServer","#tree",
     "#import","#export","#key","#sideSize","#sideToggle","#newTab","#batch","#dashboard","#options","#info",
     "#newServer","#importBackup",".connections thead :is(th,button,.columnGrip)",
     "#protocolFilter","#protocolFilter option","#split","#dock>.dockbar>button","#files>.tools>button","#path","#fileFilter","#fileTree",
-    "#files .browser thead button","#fileAll","#fileProgress","#cancelTransfer","#dismiss",
+    "#files .browser thead :is(button,.columnGrip)","#fileAll","#fileProgress","#cancelTransfer","#dismiss",
     "#commands .tools>:is(b,button,select)","#manualCommand",".sendBar>:is(span,label,select,button)",
     ".sendBar>select>option[value=current]",".sendBar>select>option[value=all]"
   ].join(",");

@@ -10,7 +10,7 @@ function regular(file) {
   return [s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join("/");
 }
 
-function localSettings({app,dialog,shell,screen}){
+function localSettings({app,dialog,shell,screen},tr=s=>s){
   const root=app.getPath("userData"),file=path.join(root,"desktop.json");
   let saved={};
   try{const s=JSON.parse(fs.readFileSync(file,"utf8"));if(s&&typeof s==="object")saved=s;}catch{}
@@ -70,7 +70,7 @@ function localSettings({app,dialog,shell,screen}){
     if(action==="startup")launch(enabled);
     else if(action==="default")persist({downloads:null});
     else if(action==="choose"){
-      const picked=await dialog.showOpenDialog(window,{title:"选择默认下载目录",properties:["openDirectory","createDirectory"],defaultPath:downloads()});
+      const picked=await dialog.showOpenDialog(window,{title:tr("选择默认下载目录","Choose the default download folder","選取預設下載目錄"),properties:["openDirectory","createDirectory"],defaultPath:downloads()});
       const folder=picked.filePaths?.[0];
       if(folder){
         if(!fs.lstatSync(folder).isDirectory())throw new Error("请选择本机目录。");
@@ -83,10 +83,13 @@ function localSettings({app,dialog,shell,screen}){
     return {downloads:downloads(),startup:launchState()};
   }
   async function csv(window){
-    const {filePath}=await dialog.showSaveDialog(window,{title:"保存 CSV 模板",defaultPath:path.join(downloads(),"ApexShell.csv"),filters:[{name:"CSV",extensions:["csv"]}]});
+    const {filePath}=await dialog.showSaveDialog(window,{title:tr("保存 CSV 模板","Save CSV template","儲存 CSV 範本"),defaultPath:path.join(downloads(),"ApexShell.csv"),filters:[{name:"CSV",extensions:["csv"]}]});
     if(!filePath)return false;
     const target=/\.csv$/i.test(filePath)?filePath:filePath+".csv";
-    await fs.promises.writeFile(target,"\ufeff名称,主机,端口,用户名,分组,协议\r\n示例,example.org,22,demo,开发/测试,SSH\r\n",{flag:"wx",mode:0o600});
+    const sample=tr("名称,主机,端口,用户名,分组,协议\r\n示例,example.org,22,demo,开发/测试,SSH",
+      "Name,Host,Port,Username,Group,Protocol\r\nExample,example.org,22,demo,Development/Test,SSH",
+      "Name,Host,Port,Username,Group,Protocol\r\n範例,example.org,22,demo,開發/測試,SSH");
+    await fs.promises.writeFile(target,"\ufeff"+sample+"\r\n",{flag:"wx",mode:0o600});
     return true;
   }
   return {manage,track,bounds,downloads,csv};
@@ -94,12 +97,12 @@ function localSettings({app,dialog,shell,screen}){
 
 // Only an executable explicitly chosen in the native picker receives this temporary UTF-8 copy.
 // A failed upload leaves the edited file available for recovery.
-function editors({app,dialog,shell},bridge){
+function editors({app,dialog,shell},bridge,tr=s=>s){
   const active=new Map(),mac=process.platform==="darwin";
   async function open(owner,args,valid){
     const {path:remote,sessionId}=args;
-    const picked=await dialog.showOpenDialog(owner,{title:"选择本机文本编辑器",properties:["openFile"],
-      ...(mac?{defaultPath:"/Applications",filters:[{name:"应用程序",extensions:["app"]}]}:{defaultPath:"/usr/bin"})});
+    const picked=await dialog.showOpenDialog(owner,{title:tr("选择本机文本编辑器","Choose a local text editor","選取本機文字編輯器"),properties:["openFile"],
+      ...(mac?{defaultPath:"/Applications",filters:[{name:tr("应用程序","Applications","應用程式"),extensions:["app"]}]}:{defaultPath:"/usr/bin"})});
     const editor=picked.filePaths[0];
     if(!editor||!valid())return null;
     if(mac?!/\.app$/i.test(editor)||!fs.statSync(editor).isDirectory():!fs.statSync(editor).isFile())

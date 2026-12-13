@@ -56,7 +56,7 @@ async function readChoice(file){
   }finally{await handle.close();}
 }
 
-async function background(window,{action,workspaceId,backgroundId,token,expectedRevision},bridge){
+async function background(window,{action,workspaceId,backgroundId,token,expectedRevision},bridge,tr=s=>s){
   if(action==="discard")return drafts.get(window)?.delete(token)||false;
   if(action==="read"){
     const copy=await bridge.request("settings.background",{workspaceId,backgroundId});
@@ -67,7 +67,7 @@ async function background(window,{action,workspaceId,backgroundId,token,expected
   if(action!=="pick"||!Number.isSafeInteger(expectedRevision))throw new Error(invalid);
   const state=await bridge.request("workspace.state",{expectedRevision});
   if(!state.unlocked||state.id!==workspaceId)throw new Error(invalid);
-  const result=await dialog.showOpenDialog(window,{title:"选择背景图片",properties:["openFile"],
+  const result=await dialog.showOpenDialog(window,{title:tr("选择背景图片","Choose a background image","選取背景圖片"),properties:["openFile"],
     filters:[{name:"PNG / JPEG",extensions:["png","jpg","jpeg"]}]});
   const file=result.filePaths[0];
   if(result.canceled||!file)return null;

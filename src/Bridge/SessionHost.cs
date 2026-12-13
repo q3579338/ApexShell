@@ -104,6 +104,10 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
             case "session.monitor":
                 var target = Connected(tab);
                 if (!tab!.Server.EnableExecChannel) throw new InvalidOperationException("此连接已关闭 Exec Channel。");
+                // The sidebar and a detached panel can ask for one session at almost the same time.
+                if ((!args.TryGetProperty("force", out var refresh) || !refresh.GetBoolean()) &&
+                    target.LastSystemSample is { } previous &&
+                    (DateTime.UtcNow - previous.Sampled).TotalMilliseconds is >= 0 and < 2200) return previous;
                 try { return await target.ReadSystemAsync(token); }
                 catch (OperationCanceledException) { throw; }
                 catch { throw new IOException("无法读取 Linux 系统信息，请检查服务器及执行通道。"); }

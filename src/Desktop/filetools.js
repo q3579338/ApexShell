@@ -116,11 +116,15 @@ function drawFolders(t){
 }
 function renderFileTools(t){
   const view=t&&fileView(t);
-  $("fileCount").textContent="";
   $("fileAll").disabled=!t||!!t.listing;
-  $("fileAll").checked=$("fileAll").indeterminate=false;
+  if(!t||t.listing){
+    $("fileCount").textContent="";
+    $("fileAll").checked=$("fileAll").indeterminate=false;
+  }
   for(const id of ["fileFolders","fileSearch","fileOptions","fileHistory","fileCreate","fileFollow"])$(id).disabled=!t||!!t.listing;
-  $("fileQueue").disabled=!t?.browser?.jobs.length;
+  $("fileQueue").disabled=!t;
+  const pending=view?.jobs.filter(row=>row.job||row.pending||row.work).length;
+  $("fileQueue").lastElementChild.textContent=pending?"("+pending+")":"";
   $("fileBack").disabled=!view||view.cursor<=0||!!t.listing;
   $("fileNext").disabled=!view||view.cursor>=view.history.length-1||!!t.listing;
   $("fileTree").hidden=!view||!(view.tree??$("files").clientWidth>=680);
@@ -141,10 +145,10 @@ function renderFileTools(t){
 function fileSearch(t,visible){
   const view=fileView(t);view.searching=visible;
   if(!visible)view.filter="";
-  view.selection.clear();view.anchor=null;
+  view.anchor=null;
   renderFiles();
   if(visible){$("fileFilter").focus();$("fileFilter").select();}
-  else $("entries").rows[0]?.focus();
+  else ($("entries").querySelector("tr.selected")||$("entries").rows[0]||$("fileSearch")).focus();
 }
 async function remoteChange(t,items,operation,success){
   if(t.stage!=="connected"||app.tabs.get(t.id)!==t||t.changing)throw new Error("当前会话已关闭或正在处理文件。");
@@ -198,7 +202,8 @@ async function removeRemote(t,items){
     "已删除 "+items.length+" 项。");
 }
 function cutRemote(t,items){
-  fileView(t).cut=items;renderFiles();
+  const view=fileView(t);view.cut=items;
+  for(const row of $("entries").rows)row.classList.toggle("fileCut",view.selection.has(view.visible[row.sectionRowIndex].path));
   notify("已剪切 "+items.length+" 项，请在当前会话的目标目录粘贴。");
 }
 async function moveRemote(t,items,paste=false){
@@ -227,8 +232,13 @@ async function copyFilePaths(t,items){
 }
 async function editRemote(t,item){
   if(item.directory||item.symbolicLink)throw new Error("编辑器只支持普通文本文件。");
+  if(t.openingText)return;
   const path=item.path,sessionId=t.id;
-  const doc=await api("sftp.openText",{sessionId,path});
+  let doc;
+  t.openingText=true;
+  try{doc=await api("sftp.openText",{sessionId,path});}
+  finally{t.openingText=false;}
+  if(t.stage!=="connected"||t.closing||t.moving||currentTab()!==t)return;
   rememberFile(t,path,false);
   const limit=4*1024*1024;
   const editor=Object.assign(el("textarea","remoteText"),{value:doc.text,spellcheck:false,wrap:"off"});
@@ -237,22 +247,33 @@ async function editRemote(t,item){
   const foldText=tr("折叠 / 展开","Fold / unfold","摺疊 / 展開");
   const previewText=tr("折叠预览 · 单击行返回编辑","Folded preview · Click a line to edit","摺疊預覽 · 按一下行以編輯");
   code.outline.setAttribute("aria-label",previewText);
-  let saved=editor.value,armed=false,saving=false,uploaded=false;
+  let saved=editor.value,armed=false,saving=false,savedAt="";
   const position=el("span","hint"),summary=el("span","fill"),needle=field("","查找"),replacement=field("","替换为");
   const matchCase=check(tr("区分大小写","Match case","區分大小寫"));
   const fold=btn(foldText,toggleFolds,"plain");
-  const findBar=el("div","bar editorFind",needle,btn("上一个",()=>find(true)),btn("下一个",()=>find(false)),matchCase,replacement,
-    btn("替换",()=>replace(false)),btn("全部替换",()=>replace(true)),hint(btn("",()=>hideFind(),"icon","x"),"隐藏查找"));
+  const mod=app.platform==="darwin"?"⌘":"Ctrl+";
+  const saveText=tr("保存到服务器","Save to server","儲存到伺服器");
+  const saveButton=hint(btn(saveText,saveInPlace,"editorSave"),saveText+" · "+mod+"S");
+  saveButton.dataset.shortcut=mod+"S";
+  saveButton.setAttribute("aria-keyshortcuts",app.platform==="darwin"?"Meta+S":"Control+S");
+  const feedback=el("span","hint findResult");
+  feedback.setAttribute("role","status");
+  needle.oninput=matchCase.onchange=()=>feedback.textContent="";
+  const findBar=el("div","bar editorFind",needle,hint(btn(uiText("上一个"),()=>find(true)),"Shift+F3"),
+    hint(btn(uiText("下一个"),()=>find(false)),"F3"),matchCase,feedback,replacement,
+    btn(uiText("替换"),()=>replace(false)),btn(uiText("全部替换"),()=>replace(true)),hint(btn("",()=>hideFind(),"icon","x"),uiText("隐藏查找")));
   findBar.hidden=true;
   function update(){
     const {row,column}=code.locate(editor.selectionDirection==="backward"?editor.selectionStart:editor.selectionEnd);
     const caption=tr("第 "+(row+1)+" 行，第 "+column+" 列","Ln "+(row+1)+", Col "+column,"第 "+(row+1)+" 行，第 "+column+" 欄");
     position.textContent=caption+"　"+doc.format;
     fold.setAttribute("aria-pressed",String(code.folded));
-    summary.textContent=saving?"正在核对远端版本…":code.folded?previewText:editor.value!==saved?"尚未保存":uploaded?"已保存到服务器":"最多 4 MiB";
+    saveButton.disabled=saving||editor.value===saved;
+    summary.textContent=saving?"正在核对远端版本…":code.folded?previewText:editor.value!==saved?"尚未保存":
+      savedAt?uiText("已保存到服务器")+" · "+savedAt:"最多 4 MiB";
   }
   function dirty(){
-    armed=false;code.refresh();
+    armed=false;feedback.textContent="";code.refresh();
     $("actions").firstChild.textContent="关闭";update();
   }
   function toggleFolds(){
@@ -264,7 +285,7 @@ async function editRemote(t,item){
     $("problem").textContent="";update();
   }
   function showFind(withReplace){
-    findBar.hidden=false;
+    findBar.hidden=false;feedback.textContent="";
     if(editor.selectionEnd-editor.selectionStart<=1024){
       const text=editor.value.slice(editor.selectionStart,editor.selectionEnd);
       if(text&&!text.includes("\n"))needle.value=text;
@@ -275,7 +296,7 @@ async function editRemote(t,item){
   function pattern(){
     return new RegExp(needle.value.replace(/[.*+?^$(){}|[\]\\]/g,"\\$&"),matchCase.firstChild.checked?"gu":"giu");
   }
-  function noMatch(){$("problem").textContent=tr("未找到匹配文本。","No matches found.","找不到符合的文字。");}
+  function noMatch(){findBar.hidden=false;feedback.textContent=tr("未找到匹配文本。","No matches found.","找不到符合的文字。");}
   function find(back){
     if(!needle.value){showFind(false);return;}
     const re=pattern(),text=editor.value;
@@ -295,7 +316,9 @@ async function editRemote(t,item){
       if(re.test(text)||re.test(text))index=re.lastIndex-needle.value.length;
     }
     if(index<0){noMatch();return;}
-    $("problem").textContent="";code.expand();
+    const line=code.locate(index).row+1;
+    feedback.textContent=tr("第 "+line+" 行","Line "+line,"第 "+line+" 行");
+    code.expand();
     editor.focus();editor.setSelectionRange(index,index+needle.value.length);
     code.reveal(index);update();
   }
@@ -328,7 +351,7 @@ async function editRemote(t,item){
       const end=text.endsWith("\n")?text.length-1:text.length;
       if(!insert(0,end,text.slice(0,end).replace(re,next.split("$").join("$$"))))return;
       editor.setSelectionRange(0,0);editor.scrollLeft=0;code.reveal(0);
-      summary.textContent=tr("已替换 "+count+" 处","Replaced "+count+" matches","已取代 "+count+" 處");
+      feedback.textContent=tr("已替换 "+count+" 处","Replaced "+count+" matches","已取代 "+count+" 處");
     }else{
       const start=editor.selectionStart,end=editor.selectionEnd;
       if(end-start===needle.value.length&&re.test(text.slice(start,end))&&!insert(start,end,next))return;
@@ -350,20 +373,28 @@ async function editRemote(t,item){
   async function save(){
     if(saving)throw new Error(tr("请等待本次保存完成。","Please wait for the save to finish.","請稍候，正在儲存。"));
     if(editor.value===saved)return true;
+    armed=false;$("actions").firstChild.textContent=uiText("关闭");
+    if(t.stage!=="connected"||t.closing||t.moving)throw new Error(tr("连接已断开，请先复制保留编辑内容。","Disconnected. Copy your edits before closing.","連線已中斷，請先複製保留編輯內容。"));
     if(editor.value.length>limit)throw new Error(tr("编辑后超过 4 MiB，未写入。","The edited file exceeds 4 MiB. No changes saved.","編輯後超過 4 MiB，未寫入。"));
-    saving=editor.readOnly=true;summary.textContent="正在核对远端版本…";
+    saving=editor.readOnly=true;update();
     try{
       const result=await api("sftp.saveText",{sessionId,path,documentId:doc.documentId,text:editor.value});
-      doc.documentId=result.documentId;saved=editor.value;uploaded=true;
+      doc.documentId=result.documentId;saved=editor.value;savedAt=new Date().toLocaleTimeString();
       $("problem").textContent="";dirty();return true;
     }finally{saving=editor.readOnly=false;update();}
   }
+  async function saveInPlace(){
+    if(saving)return;
+    if(document.activeElement===saveButton)(code.folded?code.outline:editor).focus({preventScroll:true});
+    try{await save();}catch(err){$("problem").textContent=err.message;}
+  }
   const popup=el("div","editorMenu");popup.popover="auto";
   const area=el("div","remoteEditor",el("div","bar",hint(el("code","fill truncate",path),path),
-    fold,btn("查找替换",()=>showFind(false),"plain","search")),findBar,code.surface,popup,el("div","bar",summary,position));
+    fold,hint(btn("查找替换",()=>showFind(false),"plain","search"),mod+"F / "+mod+"H"),saveButton),
+    findBar,code.surface,popup,el("div","bar",summary,position));
   editor.oncontextmenu=e=>{
     e.preventDefault();popup.replaceChildren();
-    const selected=editor.selectionStart!==editor.selectionEnd,mod=app.platform==="darwin"?"⌘":"Ctrl+";
+    const selected=editor.selectionStart!==editor.selectionEnd;
     const command=(label,key,action,disabled=false)=>{
       const control=btn(label,async()=>{
         popup.hidePopover();editor.focus();
@@ -399,12 +430,16 @@ async function editRemote(t,item){
     buttons[(buttons.indexOf(e.target)+(e.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length].focus();
   };
   area.onkeydown=async e=>{
-    if(e.isComposing||e.defaultPrevented)return;
+    if(e.isComposing||e.keyCode===229||e.defaultPrevented)return;
     const key=e.key.toLowerCase(),cmd=e.ctrlKey||e.metaKey;
-    if(key==="tab"&&e.target===editor&&!cmd&&!e.altKey){e.preventDefault();indent(e.shiftKey);}
-    if(cmd&&key==="s"){e.preventDefault();try{await save();}catch(err){$("problem").textContent=err.message;}}
-    if(cmd&&(key==="f"||key==="h")){e.preventDefault();showFind(key==="h");}
-    if(key==="f3"||key==="enter"&&[needle,replacement].includes(e.target)){e.preventDefault();find(e.shiftKey);}
+    if(key==="enter"&&[needle,replacement].includes(e.target)){
+      e.preventDefault();if(!cmd&&!e.altKey)find(e.shiftKey);return;
+    }
+    if(e.altKey)return;
+    if(key==="tab"&&e.target===editor&&!cmd){e.preventDefault();indent(e.shiftKey);}
+    if(cmd&&!e.shiftKey&&key==="s"){e.preventDefault();return saveInPlace();}
+    if(cmd&&!e.shiftKey&&(key==="f"||key==="h")){e.preventDefault();showFind(key==="h");}
+    if(!cmd&&key==="f3"){e.preventDefault();find(e.shiftKey);}
     if(key==="escape"&&!findBar.hidden){e.preventDefault();hideFind();}
   };
   editor.oninput=dirty;editor.onkeyup=editor.onclick=editor.onselect=editor.onfocus=update;
@@ -419,34 +454,60 @@ async function editRemote(t,item){
       $("actions").firstChild.textContent="放弃修改";return false;
     }
   }).finally(()=>{code.dispose();window.removeEventListener("beforeunload",protect);});
-  if(uploaded&&t.dir)await listFiles(t,t.dir);
+  if(savedAt&&t.dir)await listFiles(t,t.dir);
 }
 function fileMenu(e,t,items=[]){
-  if(!t?.dir||t.stage!=="connected"||t.listing)return;
+  if(!activeFileTab(t)||t.listing||t.changing)return;
+  const reconnect=["refresh",uiText("重新连接 SFTP"),async()=>{
+    if(!activeFileTab(t)||t.listing||t.changing)return;
+    if(await listFiles(t,t.dir,undefined,true)&&activeFileTab(t))notify(uiText("已重新连接 SFTP。"));
+  }];
+  if(!t.dir)return menu(e,[reconnect]);
   const view=fileView(t),item=items.length===1?items[0]:null;
-  const actions=[];
+  const actions=[],listed=t.listed,dir=t.dir;
   if(item){
-    if(item.directory)actions.push(["folder","打开目录",()=>browseDirectory(t,item.path)]);
-    else if(!item.symbolicLink)actions.push(["edit","编辑文本",()=>editRemote(t,item)],
+    if(!item.symbolicLink)actions.push([item.directory?"folder":"file",item.directory?"打开目录":"打开",()=>openRemote(t,item),"Enter"]);
+    if(!item.directory&&!item.symbolicLink)actions.push(["edit","编辑文本",()=>openRemote(t,item)],
       ["external",tr("使用外部编辑器…","Open in external editor…","使用外部編輯器…"),()=>externalEdit(t,item)]);
-    actions.push(["edit","重命名",()=>nameRemote(t,false,item)]);
-    if(!item.symbolicLink)actions.push(["settings","属性与权限",()=>remoteMode(t,item)]);
+    actions.push(["edit","重命名",()=>nameRemote(t,false,item),"F2"]);
+    if(!item.symbolicLink)actions.push(["settings","属性与权限",()=>remoteMode(t,item),"F4"]);
   }
-  if(items.length)actions.push(["download","下载所选项目",()=>download(t,items[0])],
-    ["file","剪切",()=>cutRemote(t,items)],["folder","移动到…",()=>moveRemote(t,items)]);
-  if(view.cut.length)actions.push(["folder","粘贴 "+view.cut.length+" 项",()=>moveRemote(t,view.cut,true)]);
-  actions.push(["file",items.length?"复制所选路径":"复制目录路径",()=>copyFilePaths(t,items)]);
-  if(items.length)actions.push(["trash","删除所选项目",()=>removeRemote(t,items)]);
-  actions.push(null,["file","新建文件",()=>nameRemote(t,false)],["folderPlus","新建目录",()=>nameRemote(t,true)],
-    ["upload","上传文件",()=>upload(t)],["upload","上传文件夹",()=>upload(t,true)],["refresh","刷新",()=>listFiles(t,t.dir)]);
-  if(!items.length)actions.push(null,["search",view.hidden?"隐藏点文件":"显示隐藏文件",()=>{
+  if(items.length&&!items.some(x=>x.symbolicLink)&&canQueue(t))actions.push(["download","下载所选项目",()=>download(t,items[0])]);
+  if(items.length)actions.push(["file","剪切",()=>cutRemote(t,items),"Ctrl+X"],["folder","移动到…",()=>moveRemote(t,items),"F6"]);
+  if(view.cut.length)actions.push(["folder","粘贴 "+view.cut.length+" 项",()=>moveRemote(t,view.cut,true),"Ctrl+V"]);
+  actions.push(["file",items.length?"复制所选路径":"复制目录路径",()=>copyFilePaths(t,items),"Ctrl+C"]);
+  if(items.length)actions.push(["trash","删除所选项目",()=>removeRemote(t,items),"Delete"]);
+  actions.push(null,["file","新建文件",()=>nameRemote(t,false),"Ctrl+N"],["folderPlus","新建目录",()=>nameRemote(t,true),"Ctrl+Shift+N"]);
+  if(canQueue(t))actions.push(["upload","上传文件",()=>upload(t)],["upload","上传文件夹",()=>upload(t,true)]);
+  actions.push(["batch","传输队列",()=>showFileQueue(t)],["refresh","刷新",()=>listFiles(t,t.dir),"F5"]);
+  if(!items.length)actions.push(reconnect,null,["search",view.hidden?"隐藏点文件":"显示隐藏文件",()=>{
     view.hidden=!view.hidden;view.selection.clear();view.anchor=null;renderFiles();
-  }],["folder","访问历史",()=>showFileHistory(t)],
+  }],["folder","访问历史",()=>showFileHistory(t),"Alt+Down"],
     ["terminal",view.follow?"取消跟随终端":"跟随终端目录",()=>toggleFileFollow(t)],
     view.shell.twoWay?["terminal",tr("停止双向同步，保留跟随","Stop two-way sync, keep following","停止雙向同步，保留跟隨"),()=>stopDirectorySync(t)]:
       ["terminal",tr("启用双向目录同步…","Enable two-way folder sync…","啟用雙向目錄同步…"),()=>enableFolderReport(t,true)],
     ...(!view.shell.twoWay?[["terminal","启用 Bash / Zsh 目录报告…",()=>enableFolderReport(t)]]:[]));
-  menu(e,actions);
+  const origin=e.target?.closest("#entries tr,button")||$("fileOptions");
+  // A terminal directory report may replace the listing while this menu is open.
+  menu(e,actions.map(action=>action&&[action[0],action[1],()=>{
+    if(!activeFileTab(t)||t.listing||t.changing||t.listed!==listed||t.dir!==dir)return;
+    origin.focus({preventScroll:true});return action[2]();
+  }]));
+  const context=$("context");
+  if(!context.childElementCount)return;
+  for(const [i,action] of actions.entries()){
+    const button=context.children[i],key=action?.[3];
+    if(key){
+      button.dataset.shortcut=app.platform==="darwin"?key.replace("Ctrl+Shift+","⇧⌘").replace("Ctrl+","⌘").replace("Alt+Down","⌥↓"):key;
+      button.setAttribute("aria-keyshortcuts",key.replace("Ctrl+",app.platform==="darwin"?"Meta+":"Control+").replace("Down","ArrowDown"));
+    }
+    if(action)button.onkeydown=event=>{
+      if(event.key==="Escape")origin.focus({preventScroll:true});
+    };
+  }
+  const rect=origin.getBoundingClientRect();
+  context.style.left=Math.max(3,Math.min(innerWidth-context.offsetWidth-4,e.clientX||rect.left))+"px";
+  context.style.top=Math.max(3,Math.min(innerHeight-context.offsetHeight-4,e.clientY||rect.bottom))+"px";
 }
 function showFileProgress(job){
   fileUI.job=job;
@@ -537,7 +598,7 @@ async function showFileQueue(t){
         }
         return line;
       });
-      list.replaceChildren(...rows);
+      list.replaceChildren(...(rows.length?rows:[paragraph(tr("暂无传输任务。","No transfers yet.","尚無傳輸工作。"))]));
     }
     if(active()&&fileUI.job.progress){
       const info=list.children[view.jobs.indexOf(fileUI.job)]?.querySelector("p");
@@ -549,8 +610,47 @@ async function showFileQueue(t){
   let retry;
   try{
     retry=await modal("本次会话的传输队列",[controls,list],"关闭",()=>null,{wide:true,only:true,ready:f=>finish=f});
-  }finally{clearInterval(timer);}
+  }finally{
+    clearInterval(timer);
+    if(activeFileTab(t))renderFileTools(t);
+  }
   if(retry)return retryFileJob(t,retry);
+}
+function initFileColumns(table){
+  const key="apex.fileColumns",columns=["name","size","kind","modifiedUtc","mode","owner"];
+  const head=[...table.tHead.rows[0].cells],defaults=[170,84,110,154,108,116],min=[132,70,76,126,99,98];
+  let widths;
+  function apply(save=false){
+    const total=defaults.reduce((sum,n,i)=>sum+(widths[i]||n),0);
+    table.style.minWidth=total+"px";
+    // The name fills spare space until it gets an explicit width.
+    table.style.width=widths[0]?total+"px":"";
+    head.forEach((th,i)=>{th.style.width=i||widths[i]?(widths[i]||defaults[i])+"px":"";});
+    if(save)try{localStorage.setItem(key,JSON.stringify(widths));}catch{}
+  }
+  function load(){
+    widths=columns.map(()=>0);
+    try{
+      const saved=JSON.parse(localStorage.getItem(key));
+      if(Array.isArray(saved)&&saved.length===widths.length&&saved.every((n,i)=>n===0||
+        Number.isInteger(n)&&n>=min[i]&&n<=1400))widths=saved;
+    }catch{}
+    apply();
+  }
+  head.forEach((th,index)=>{
+    th.dataset.sort=columns[index];
+    th.replaceChildren(btn(th.textContent,()=>{
+      const t=currentTab();if(!t)return;
+      const view=fileView(t);
+      view.ascending=view.sort!==th.dataset.sort||!view.ascending;view.sort=th.dataset.sort;
+      view.anchor=null;renderFiles();
+    },"plain"),columnGrip(th,min[index],1400,(width,save)=>{
+      if(width!==null)widths[index]=width;
+      apply(save);
+    }));
+  });
+  load();
+  window.addEventListener("storage",e=>{if(e.key===key)load();});
 }
 function initFileTools(){
   const tools=$("files").querySelector(".tools"),wrap=$("entries").closest(".tableWrap");
@@ -575,26 +675,19 @@ function initFileTools(){
     control("fileSearch","按名称筛选","search",t=>fileSearch(t,!fileView(t).searching)),
     control("fileCreate","新建目录","folderPlus",t=>nameRemote(t,true)));
   tools.append(control("fileOptions","更多文件操作","more",(t,e)=>fileMenu(e,t)));
-  const queue=btn("传输队列",()=>showFileQueue(currentTab()),"plain");queue.id="fileQueue";$("cmdTab").after(queue);
+  const queue=btn("传输队列",()=>showFileQueue(currentTab()),"plain");queue.id="fileQueue";queue.append(el("span"));$("cmdTab").after(queue);
   const pause=btn("暂停",pauseFiles);pause.id="filePause";pause.hidden=true;
   const progress=el("progress");progress.max=100;progress.id="fileProgress";progress.hidden=true;
   progress.setAttribute("aria-label","当前传输进度");
   $("cancelTransfer").before(progress,pause);
   $("cancelTransfer").addEventListener("click",()=>{if(fileUI.job)fileUI.job.work.cancelled=true;});
   filter.oninput=()=>{
-    const view=fileView(currentTab());view.filter=filter.value;
-    view.selection.clear();view.anchor=null;renderFiles();
+    const t=currentTab(),view=fileView(t);view.filter=filter.value;
+    const query=view.filter.toLowerCase();
+    if(selectedFiles(t).some(f=>!f.name.toLowerCase().includes(query)))view.selection.clear();
+    view.anchor=null;renderFiles();
   };
-  const columns=["name","size","modifiedUtc","mode"];
-  $("files").querySelectorAll("th").forEach((th,index)=>{
-    th.dataset.sort=columns[index];
-    th.replaceChildren(btn(th.textContent,()=>{
-      const t=currentTab();if(!t)return;
-      const view=fileView(t);
-      view.ascending=view.sort!==th.dataset.sort||!view.ascending;view.sort=th.dataset.sort;
-      view.anchor=null;renderFiles();
-    },"plain"));
-  });
+  initFileColumns($("files").querySelector(".browser"));
   const all=Object.assign(el("input"),{id:"fileAll",type:"checkbox"});
   all.setAttribute("aria-label","全选当前列表");
   all.onchange=()=>{
@@ -602,15 +695,21 @@ function initFileTools(){
     view.selection=new Set(all.checked?view.visible.map(x=>x.path):[]);syncFileSelection(t);
   };
   $("files").querySelector("th").prepend(all);
-  wrap.oncontextmenu=e=>{if(!e.target.closest("tr"))fileMenu(e,currentTab());};
+  wrap.oncontextmenu=e=>{
+    const t=currentTab();if(e.target.closest("tr")||!activeFileTab(t)||t.listing)return;
+    const view=fileView(t);view.selection.clear();view.anchor=null;syncFileSelection(t);fileMenu(e,t);
+  };
   $("files").onkeydown=guard(e=>{
-    const t=currentTab();if(t?.stage!=="connected"||t.listing||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+    const t=currentTab();if(!activeFileTab(t)||t.listing||t.changing||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
     const view=fileView(t),key=e.key.toLowerCase(),modifier=e.ctrlKey||e.metaKey;
     const cmd=modifier&&!e.shiftKey&&!e.altKey,alt=e.altKey&&!modifier&&!e.shiftKey,plain=!modifier&&!e.shiftKey&&!e.altKey;
     let action;
     if(cmd&&key==="f")action=()=>fileSearch(t,true);
     else if(plain&&key==="escape"&&view.searching)action=()=>fileSearch(t,false);
     else if(cmd&&key==="l")action=()=>{fileSearch(t,false);$("path").focus();$("path").select();};
+    else if(plain&&e.target===filter&&(key==="arrowdown"||key==="enter"))action=()=>{
+      const first=$("entries").rows[0];if(first){first.focus();first.click();}
+    };
     else if(e.target.matches("input:not([type=checkbox])"))return;
     else if(alt&&key==="arrowleft")action=()=>go(t,-1);
     else if(alt&&key==="arrowright")action=()=>go(t,1);
@@ -620,7 +719,11 @@ function initFileTools(){
     else if(modifier&&!e.altKey&&key==="n")action=()=>nameRemote(t,e.shiftKey);
     else if(cmd&&key==="a")action=()=>{all.checked=true;all.onchange();};
     else if(cmd&&key==="v")action=()=>moveRemote(t,view.cut,true);
-    else if(plain&&key==="contextmenu"||!modifier&&!e.altKey&&e.shiftKey&&key==="f10")action=()=>fileMenu(e,t,selectedFiles(t));
+    else if(plain&&key==="contextmenu"||!modifier&&!e.altKey&&e.shiftKey&&key==="f10")action=()=>{
+      const row=e.target.closest("#entries tr");
+      if(row&&!row.classList.contains("selected"))row.click();
+      fileMenu(e,t,selectedFiles(t));
+    };
     else{
       const items=selectedFiles(t),single=items.length===1?items[0]:null;
       if(cmd&&key==="c")action=()=>copyFilePaths(t,items);

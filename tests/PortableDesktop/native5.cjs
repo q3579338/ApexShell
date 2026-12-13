@@ -22,7 +22,8 @@ async function verify(platform,root){
     require:n=>n==="node:child_process"?{spawn:fakeSpawn}:require(n),setTimeout,clearTimeout,TextDecoder};
   vm.runInNewContext(source,env);
   const {localSettings,editors}=env.module.exports;
-  const window=new EventEmitter(),local=localSettings(electron);
+  const {tr,update,pickerTitle}=require("../../src/Desktop/native-language.cjs").nativeLanguage(app);
+  const window=new EventEmitter(),local=localSettings(electron,tr);
   const run=(action,enabled)=>local.manage(window,action,enabled);
   window.isDestroyed=window.isFullScreen=window.isMinimized=window.isMaximized=()=>false;
   window.getNormalBounds=()=>({x:5200,y:40,width:1200,height:650});
@@ -43,6 +44,15 @@ async function verify(platform,root){
   selection=path.join(root,"migration.csv");
   await local.csv(window);assert.match(fs.readFileSync(selection,"utf8"),/^\ufeff名称,主机,端口,用户名,分组,协议\r\n/);
   await assert.rejects(local.csv(window));
+  app.getLocale=()=>"de-DE";
+  update({revision:6,unlocked:true,settings:{uiLanguage:"system"}});
+  assert.equal(pickerTitle("saveBackup"),"Export encrypted backup");
+  selection=path.join(root,"migration-en.csv");
+  await local.csv(window);assert.match(fs.readFileSync(selection,"utf8"),/^\ufeffName,Host,Port,Username,Group,Protocol\r\n/);
+  app.getLocale=()=>"zh-Hant-HK";assert.equal(pickerTitle("connectionFolder"),"選取設定資料夾");
+  update({revision:7,unlocked:true,settings:{uiLanguage:"en"}});
+  update({revision:6,unlocked:true,settings:{uiLanguage:"zh-CN"}});
+  assert.equal(pickerTitle("sourceFolder"),"Choose a folder to upload");
   const bridge={request:async(method,args)=>{
     assert.equal(args.sessionId,"one");assert.equal(args.path,"/data/文档.txt");
     if(method==="sftp.openText")return {text:"before",documentId:"revision"};

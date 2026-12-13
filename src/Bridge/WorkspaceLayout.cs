@@ -34,7 +34,7 @@ internal sealed partial class WorkspaceHost
         }
         if (method != "history.list") SaveProtected(file, visits);
         var visible = Workspace.Servers.Select(s => s.Id).ToHashSet();
-        return new { Ids = visits.Where(p => visible.Contains(p.Key)).OrderByDescending(p => p.Value).Take(40).Select(p => p.Key).ToArray() };
+        return new { Ids = visits.Where(p => visible.Contains(p.Key)).OrderByDescending(p => p.Value).Take(Flag(args, "all") ? int.MaxValue : 40).Select(p => p.Key).ToArray() };
     }
 
     private static string LayoutName(JsonElement args) =>

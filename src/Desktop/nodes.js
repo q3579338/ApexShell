@@ -46,7 +46,9 @@ async function nodeManager(){
     const node=getNode(selected);
     if(choice==="apply"){await assignNodes([],selected);continue;}
     if(choice==="delete"){
-      if(await ask("删除节点","确定删除「"+node.name+"」？","删除",true))await mutate("node.delete",{id:selected});
+      if(!node)continue;
+      const expectedRevision=app.state.revision;
+      if(await ask("删除节点","确定删除「"+node.name+"」？","删除",true))await mutate("node.delete",{id:selected,expectedRevision});
     }else{
       const slot=choice==="add"?app.state.nodes.length:app.state.nodes.indexOf(node);
       if(await editNode(choice==="add"?null:node))selected=app.state.nodes[slot]?.id;

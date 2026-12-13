@@ -43,6 +43,7 @@ function columnEditor(){
 }
 function orderServers(list,path){
   if(!sortBy)return list;
+  if(sortBy.recent)return list.sort((a,b)=>(directory.visits.get(a.id)??Infinity)-(directory.visits.get(b.id)??Infinity));
   const field=s=>[s.name,s.host,s.port,s.username,connectionSummary(s),path(s.groupId),s.notes][sortBy.i]??"";
   const comparator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
   return list.sort((a,b)=>sortBy.sign*comparator.compare(field(a),field(b)));
@@ -52,19 +53,10 @@ function configureColumns(){
   head.oncontextmenu=e=>{e.preventDefault();showOptions(3);};
   [...head.rows[0].cells].forEach((th,i)=>{
     if(i===7){th.append(hint(btn("",()=>showOptions(3),"icon","panel"),"调整连接列表栏位"));return;}
-    const grip=el("i","columnGrip");
-    grip.title="拖动调宽，双击复位";
-    grip.onpointerdown=e=>{
-      e.preventDefault();grip.setPointerCapture(e.pointerId);
-      const x=e.clientX,width=th.offsetWidth;
-      grip.onpointermove=event=>{
-        if(!grip.hasPointerCapture(event.pointerId))return;
-        connectionColumns.widths[i]=Math.round(Math.min(650,Math.max(i===0?110:58,width+event.clientX-x)));
-        applyColumns();
-      };
-    };
-    grip.onlostpointercapture=()=>applyColumns(true);
-    grip.ondblclick=()=>{connectionColumns.widths[i]=0;applyColumns(true);};
+    const grip=columnGrip(th,i===0?110:58,650,(width,save)=>{
+      if(width!==null)connectionColumns.widths[i]=width;
+      applyColumns(save);
+    });
     th.tabIndex=0;
     th.onclick=e=>{
       if(e.target===grip)return;

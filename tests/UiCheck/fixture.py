@@ -59,6 +59,10 @@ async def run():
                     compare_number += 1
                     result = "唯一" if compare_number == 3 else "相同"
                     proc.stdout.write(f"回环结果 {result}\r\ndemo@workspace:~$ ")
+                elif line.strip() == "fixture-delayed-echo":
+                    proc.stdout.write("first-part\r\n")
+                    await asyncio.sleep(3.7)
+                    proc.stdout.write("late-part\r\ndemo@workspace:~$ ")
                 elif line.strip() == "fixture-cwd":
                     target = Path(remote) / "documents" / ".config demo"
                     target.mkdir(exist_ok=True)

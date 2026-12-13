@@ -51,7 +51,8 @@ internal sealed partial class WorkspaceHost
         Commit(next);
     }
 
-    private sealed record TrashRow(Guid Id, string Name, string Kind, DateTimeOffset? DeletedAt);
+    private sealed record TrashChild(string Name, string Kind, int Depth);
+    private sealed record TrashRow(Guid Id, string Name, string Kind, DateTimeOffset? DeletedAt, TrashChild[]? Contents = null);
 
     private static TrashRow[] TrashRows(Workspace ws)
     {
@@ -60,7 +61,26 @@ internal sealed partial class WorkspaceHost
         var groups = ws.DeletedGroups.Select(g => g.Id).ToHashSet();
         bool Show(Guid id, Guid? parent) => parent is not Guid p || !groups.Contains(p) || !ws.SameRemoval(id, p);
         DateTimeOffset? When(Guid id) => ws.DeletedAt.TryGetValue(id, out var stamp) ? stamp : null;
-        return ws.DeletedGroups.Where(g => Show(g.Id, g.ParentId)).Select(g => new TrashRow(g.Id, g.Name, "group", When(g.Id)))
+        var folders = ws.DeletedGroups.ToLookup(g => g.ParentId);
+        var servers = ws.DeletedServers.ToLookup(s => s.GroupId);
+        TrashChild[] Contents(Guid root)
+        {
+            var result = new List<TrashChild>();
+            var pending = new Stack<(Guid Id, int Depth, string? Name)>();
+            var seen = new HashSet<Guid>();
+            pending.Push((root, 0, null));
+            while (pending.TryPop(out var item))
+            {
+                if (!seen.Add(item.Id)) continue;
+                if (item.Name != null) result.Add(new(item.Name, "group", item.Depth));
+                foreach (var s in servers[item.Id])
+                    if (ws.SameRemoval(s.Id, item.Id)) result.Add(new(s.Name, s.Protocol == ProtocolKind.Ssh ? "ssh" : "rdp", item.Depth + 1));
+                foreach (var g in folders[item.Id].Reverse())
+                    if (ws.SameRemoval(g.Id, item.Id)) pending.Push((g.Id, item.Depth + 1, g.Name));
+            }
+            return result.ToArray();
+        }
+        return ws.DeletedGroups.Where(g => Show(g.Id, g.ParentId)).Select(g => new TrashRow(g.Id, g.Name, "group", When(g.Id), Contents(g.Id)))
             .Concat(ws.DeletedServers.Where(s => Show(s.Id, s.GroupId))
                 .Select(s => new TrashRow(s.Id, s.Name, s.Protocol == ProtocolKind.Ssh ? "ssh" : "rdp", When(s.Id))))
             .OrderByDescending(r => r.DeletedAt).ToArray();
@@ -94,12 +114,20 @@ internal sealed partial class WorkspaceHost
         var removed = new HashSet<Guid>();
         if (group)
         {
-            var id = Id(args) ?? throw new ArgumentException("请选择分组。");
-            if (next.Groups.All(g => g.Id != id)) throw new ArgumentException("分组不存在。");
-            if (!Flag(args, "includeChildren") && (next.Groups.Any(g => g.ParentId == id) || next.Servers.Any(s => s.GroupId == id)))
+            var groups = args.TryGetProperty("groupIds", out var selected)
+                ? selected.EnumerateArray().Select(x => x.GetGuid()).ToHashSet()
+                : new HashSet<Guid> { Id(args) ?? throw new ArgumentException("请选择分组。") };
+            if (args.TryGetProperty("serverIds", out var rows))
+                removed.UnionWith(rows.EnumerateArray().Select(x => x.GetGuid()));
+            if (groups.Count == 0 || next.Groups.Count(g => groups.Contains(g.Id)) != groups.Count ||
+                next.Servers.Count(s => removed.Contains(s.Id)) != removed.Count)
+                throw new ArgumentException("请重新选择要删除的分组和连接。");
+            if (!Flag(args, "includeChildren") && (next.Groups.Any(g => g.ParentId is Guid p && groups.Contains(p)) ||
+                next.Servers.Any(s => s.GroupId is Guid p && groups.Contains(p))))
                 throw new ArgumentException("请确认是否一并删除组内的连接和子分组。");
-            next.MoveToDeleted(removed, new HashSet<Guid> { id });
-            removed.UnionWith(next.DeletedServers.Where(s => next.SameRemoval(s.Id, id)).Select(s => s.Id));
+            var start = next.DeletedServers.Count;
+            next.MoveToDeleted(removed, groups);
+            removed.UnionWith(next.DeletedServers.Skip(start).Select(s => s.Id));
         }
         else
         {

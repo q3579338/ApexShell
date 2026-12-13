@@ -8,6 +8,7 @@ dialog.wide:has(.pingPanel){width:min(965px,96vw)}
 .pingTable{min-width:706px;font-size:13px}
 .pingTable th,.pingTable td{padding:0 4px}
 .pingTable td{height:45px}
+.pingTable td:nth-child(3){white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 .pingTable th:first-child,.pingTable td:first-child{padding:0;text-align:center;width:34px}
 .pingTable th:nth-child(2){width:21%}
 .pingTable th:nth-child(3){width:16%}

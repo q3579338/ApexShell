@@ -69,6 +69,10 @@ python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Rele
 
 ```sh
 python -B tests/PortableSessions/language.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/directory6.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/commands6.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/file6.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/insights6.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/metrics.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/editor.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/appearance.py /path/to/chrome-headless-shell /path/to/ApexShell.Bridge
@@ -76,6 +80,8 @@ node tests/PortableDesktop/controllers.cjs
 node tests/PortableDesktop/input5.cjs
 node tests/PortableDesktop/native5.cjs
 ```
+
+新增的四个无头检查分别覆盖连接和回收站、命令参数与回显、文件编辑与多选、监控与 Ping。隔离桌面测试还会检查真实窗口之间的连接剪贴板、语言切换、延迟回显刷新和重连 SFTP 前后的 SSH 会话标识。
 
 `resume.py` 使用回环 SFTP 检查重启续传、文件变化及连接身份不匹配。输入测试覆盖历史草稿和补全。`native5.cjs` 用模拟的系统接口检查本机设置、CSV 和外部编辑器交接。独立窗口、拆出合回及跨窗上传由下方 Electron 检查覆盖。此处的模拟测试不能代替 macOS 和 Linux 桌面实测。
 

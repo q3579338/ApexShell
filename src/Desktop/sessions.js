@@ -111,10 +111,9 @@ async function openSelection(servers){
 async function connect(server,replaceId,batch,saved){
   if(!server)return;
   server=verifiedServer(server);
-  if(server.protocol==="ssh"&&server.authentication==="privateKey"&&!server.managedKeyId){
+  if(needsKey(server)){
     if(batch)throw new Error("需要先选择工作区中的私钥。");
-    if(!app.state.keys.length)await keyManager();
-    if(app.state.keys.length)await serverEditor(server);
+    if(!await chooseConnectionKey(server))return;
     const updated=getServer(server.id);
     if(!updated?.managedKeyId||updated.authentication!=="privateKey")return;
     server=verifiedServer(updated);
@@ -212,6 +211,7 @@ async function onBridge(message){
   }
   if(message.event.startsWith("tab."))return receiveTab(message);
   if(message.event==="sftp.bytes")return fileProgress(message);
+  if(message.event==="connection.clipboard"){if(app.state?.unlocked)app.state.clipboard=message.clipboard;return;}
   if(message.event==="workspace.changed"){setState(message.state);return;}
   if(message.event==="rdp.changed"){await refreshDesktops();return;}
   if(message.event==="sftp.progress"){

@@ -23,6 +23,9 @@ function terminalOptions(p=prefs(),transparent=terminalBackground.active()){
 function syncOptions(){
   terminalBackground.sync();
   if(!app.state?.unlocked)return;
+  const quick=chordFor(hotkeys.find(a=>a[0]==="quick"));
+  const badge=$("left").querySelector("kbd");
+  if(badge)badge.textContent=app.platform==="darwin"?"⌘ K":quick.virtualKey?chordLabel(quick).replaceAll(" + "," "):"";
   const o=terminalOptions();
   for(const t of app.tabs.values())Object.assign(t.term.options,o);
   fitActive();
@@ -110,7 +113,7 @@ async function showOptions(index=0){
     backdrop.clear();
   });
   page("终端",el("div","formPage",label("界面语言",language),pair(label("字体",font),label("字号",size),true),pair(label("配色",theme),label("回滚行数",scrollback)),sample,
-    el("div","bar",blink,el("span","fill"),restore),option("双击 Ctrl 切换命令输入栏","doubleCtrl"),option("Alt + ↑ 打开命令历史","altHistory"),
+    el("div","bar",blink,el("span","fill"),restore),option("双击 Ctrl 切换命令输入栏","doubleCtrl"),option("单按 Alt 或按 Alt + ↑ 打开命令历史","altHistory"),
     option("连接成功后切换到新标签页","autoSelect"),option("启用终端复制和粘贴快捷键","clipboardKeys"),
     option("关闭窗口前始终确认","confirmClose"),option("关闭窗口时最小化到托盘","closeToTray"),
     paragraph("这些选项随工作区备份同步。字体不可用时自动使用内置等宽字体。")));
@@ -199,17 +202,29 @@ function installTerminalActions(t){
   pane.addEventListener("mouseup",guard(()=>{if(prefs().copyOnSelect)return copySelection(t);}));
   term.attachCustomKeyEventHandler(e=>!(e.metaKey&&["c","v"].includes(e.key.toLowerCase())));
 }
-function quickFocus(){
-  toggleSidebar(true);$("search").focus();$("search").select();
+function quickFocus(reset=false){
+  if(reset===true)resetConnectionFilters();
+  toggleSidebar(true);activate(null);$("search").focus();$("search").select();
 }
 function configureHotkeys(){
-  let ctrlAt=0;
+  let ctrlAt=0,altTab=null;
+  window.addEventListener("blur",()=>{ctrlAt=0;altTab=null;});
+  window.addEventListener("pointerdown",()=>{ctrlAt=0;altTab=null;},true);
+  window.addEventListener("keyup",guard(e=>{
+    const origin=altTab;altTab=null;
+    if(!origin||origin!==currentTab()||e.key!=="Alt"||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||
+      $("modal").open||!$("context").hidden||!prefs().altHistory)return;
+    if(!e.target.closest(".pane")&&e.target!==$("manualCommand"))return;
+    e.preventDefault();return commandHistory();
+  }),true);
   window.addEventListener("keydown",guard(async e=>{
-    if($("modal").open||!app.state?.unlocked||e.isComposing||e.defaultPrevented)return;
+    altTab=null;
+    if($("modal").open||!app.state?.unlocked||e.isComposing||e.defaultPrevented||!$("context").hidden)return;
     const terminal=e.target.closest(".pane");
     const t=terminal?[...app.tabs.values()].find(tab=>tab.pane===terminal):currentTab();
     const editable=!terminal&&e.target.closest("input,textarea,select,[contenteditable]");
     const prevent=()=>{e.preventDefault();e.stopImmediatePropagation();};
+    if(e.key==="Alt"&&!e.repeat&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(terminal||e.target===$("manualCommand")))altTab=t;
     if(e.key==="Control"&&!e.repeat&&prefs().doubleCtrl&&t){
       if(ctrlAt&&performance.now()-ctrlAt<325){prevent();ctrlAt=0;if(e.target===$("manualCommand"))t.term.focus();else focusCommand();}
       else ctrlAt=performance.now();
@@ -218,6 +233,7 @@ function configureHotkeys(){
     ctrlAt=0;
     if(e.altKey&&e.key==="ArrowUp"&&prefs().altHistory&&(terminal||e.target===$("manualCommand"))){prevent();return commandHistory();}
     if(editable)return;
+    if(e.target.closest("#rows,#tree")&&!e.altKey&&!e.shiftKey&&(e.ctrlKey||e.metaKey)&&["x","c","v","a"].includes(e.key.toLowerCase()))return;
     if(e.target.closest("#files")&&!e.altKey&&(!e.shiftKey||(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="n"))return;
     const k=e.key.toLowerCase();
     if(e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.altKey&&k==="c"&&t){
@@ -235,7 +251,7 @@ function configureHotkeys(){
       const c=chordFor(a);return c.virtualKey&&c.virtualKey===chord.virtualKey&&c.modifiers===chord.modifiers;
     })?.[0];
     if(e.metaKey&&!e.ctrlKey&&e.shiftKey&&!e.altKey&&k==="f")action="globalSearch";
-    else if(e.metaKey&&!e.ctrlKey&&!e.altKey)action=({k:"quick",w:"close",n:"newWindow",t:"newServer",f:"find",",":"options"})[k];
+    else if(e.metaKey&&!e.ctrlKey&&!e.altKey)action=({k:"quick",w:"close",n:"newWindow",t:"newTab",f:"find",",":"options"})[k];
     if(!action&&e.ctrlKey&&!e.altKey&&!e.metaKey){
       if(k==="k"&&!terminal&&!e.shiftKey)action="quick";
       if(e.shiftKey&&k==="s")action="globalSearch";
@@ -249,7 +265,7 @@ function configureHotkeys(){
     if(["copy","paste","find"].includes(action)&&!terminal)return;
     prevent();
     const actions={globalSearch:()=>searchTerminals(t?.term.getSelection()),quick:quickFocus,manager:()=>{app.group=null;toggleSidebar(true);activate(null);},newWindow:()=>api("app.window"),
-      newServer:()=>serverEditor(),options:()=>showOptions(),next:()=>cycleTab(1),previous:()=>cycleTab(-1),close:()=>closeTab(app.active),
+      newTab:()=>quickFocus(true),newServer:()=>serverEditor(),options:()=>showOptions(),next:()=>cycleTab(1),previous:()=>cycleTab(-1),close:()=>closeTab(app.active),
       fullscreen:()=>api("app.fullscreen"),reconnect:()=>reconnect(t.id),copy:()=>copySelection(t),paste:()=>pasteTerminal(t),find:()=>terminalFind(t)};
     return actions[action]();
   }),true);

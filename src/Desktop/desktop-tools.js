@@ -93,7 +93,7 @@ async function startTool(){
   if(kind==="ping")await showPing(serverId);
   else{
     await sync();
-    const timer=setInterval(()=>sync().catch(e=>notify(e.message)),5000);
+    const timer=setInterval(()=>sync().catch(e=>notify(e.message)),3000);
     try{
       const tab=app.tabs.get(sessionId);
       if(tab)await showMonitor(tab,kind==="processes");

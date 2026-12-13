@@ -9,7 +9,8 @@ const {Bridge} = require("./bridge.cjs");
 
 app.setName("ApexShell");
 const native=require("./native-tools.cjs");
-const local=native.localSettings(require("electron"));
+const {tr,update:updateLanguage,pickerTitle}=require("./native-language.cjs").nativeLanguage(app);
+const local=native.localSettings(require("electron"),tr);
 let editors;
 const mac = process.platform === "darwin";
 const appearance=require("./appearance.cjs");
@@ -21,7 +22,7 @@ const methods = new Set([
   "commandHistory.list","commandHistory.record","commandHistory.toggle","commandHistory.clear",
   "history.visit","history.list","history.clear","layout.load","workspace.password","workspace.state","workspace.create","workspace.unlock","workspace.lock","workspace.switch",
   "workspace.preview","workspace.restore","workspace.export","server.save","server.delete",
-  "group.save","group.delete","trash.restore","key.import","command.save","command.delete","commandGroup.save","commandGroup.delete",
+  "connection.stage","connection.paste","group.save","group.delete","trash.restore","key.import","command.save","command.delete","commandGroup.save","commandGroup.delete",
   "node.parse","node.details","node.save","node.delete","node.apply","node.clear","rdp.list","rdp.close",
   "session.zUpload","session.zDownload","session.zCancel","session.speed","session.stopProcess","session.ping","session.open","session.trust","session.input","session.resize","session.ack","session.close","session.monitor",
   "settings.save","server.move","import.preview","import.folder","import.key","import.apply","import.cancel","key.rename","key.delete",
@@ -42,7 +43,7 @@ function relay(data,except){
   for(const target of windows)if(target!==except)sendTo(target,data);
 }
 function route(data){
-  if(data.event==="offline"){links.clear();closeTools();}
+  if(data.event==="offline"){links.clear();closeTools();for(const w of echoWindows.keys())releaseEcho(w);}
   if(data.event.startsWith("sftp."))return sendTo(operations.get(data.operationId),data);
   if(!data.event.startsWith("session."))return relay(data);
   const link=links.get(data.sessionId);
@@ -55,9 +56,10 @@ function route(data){
   if(data.event==="session.output"&&captures.size){
     for(const capture of captures){
       const item=capture.get(data.sessionId);
-      if(item&&item.bytes<16384){
+      if(item&&!item.stale&&item.stamp===link.stamp&&item.bytes<=16384){
         const chunk=Buffer.from(data.data,"base64");
-        item.chunks.push(chunk.subarray(0,16384-item.bytes));item.bytes+=chunk.length;
+        if(item.bytes<16384)item.chunks.push(Buffer.from(chunk.subarray(0,16384-item.bytes)));
+        item.bytes+=chunk.length;
       }
     }
   }
@@ -84,7 +86,7 @@ function finishRestore(target,completed){
 }
 function dropWindow(w){
   if(!windows.delete(w))return;
-  tray.dropped(w);editors?.drop(w);
+  releaseEcho(w);tray.dropped(w);editors?.drop(w);
   if(!windows.size)closeTools();
   const view=layouts.get(w);
   if(view?.tabs.length&&(!quitting||!exitSnapshot)){
@@ -104,32 +106,63 @@ function dropWindow(w){
     bridge.request("session.close",{sessionId:id}).catch(()=>{});
   }
 }
-async function broadcast({sessionIds,data,compare}){
-  if(!Array.isArray(sessionIds)||typeof data!=="string"||data.length>128*1024)
+// Keep at most one bounded, short-lived comparison per requesting window.
+// Stop sampling a target before its next input, including a different window's broadcast.
+const echoWindows=new Map();
+function stopEchoSample(id){
+  for(const capture of captures){
+    const item=capture.get(id);
+    if(item)item.stale=true;
+  }
+}
+function releaseEcho(owner,token){
+  const active=echoWindows.get(owner);
+  if(!active||token!==undefined&&token!==active.token)return;
+  clearTimeout(active.timer);captures.delete(active.capture);echoWindows.delete(owner);
+}
+function echoSamples(capture,refresh=false){
+  return [...capture].map(([sessionId,item])=>{
+    const link=links.get(sessionId);
+    if(refresh&&(item.stale||!link?.live||item.stamp!==link.stamp))return {sessionId,stale:true};
+    return {sessionId,text:Buffer.concat(item.chunks).toString("utf8"),truncated:item.bytes>16384};
+  });
+}
+async function broadcast(owner,{sessionIds,sessionStamps,data,compare}){
+  if(!Array.isArray(sessionIds)||!Array.isArray(sessionStamps)||sessionStamps.length!==sessionIds.length||
+      !sessionIds.length||new Set(sessionIds).size!==sessionIds.length||typeof data!=="string"||data.length>128*1024)
     throw new Error("请检查目标会话及命令长度。");
-  const ids=[...new Set(sessionIds)],failures=[];
+  const ids=sessionIds,failures=[];
   const capture=new Map();
-  if(compare)captures.add(capture);
+  if(compare){
+    releaseEcho(owner);
+    captures.add(capture);
+  }
   let index=0;
   async function worker(){
     while(index<ids.length){
-      const sessionId=ids[index++];
+      const stamp=sessionStamps[index],sessionId=ids[index++];
       try{
         const link=links.get(sessionId);
-        if(!link?.live||moves.has(sessionId))throw new Error("会话已断开。");
+        if(!link?.live||!stamp||stamp!==link.stamp||moves.has(sessionId))throw new Error("会话已断开或已重新连接。");
+        stopEchoSample(sessionId);
         sendTo(link.window,{event:"session.inputSent",sessionId,revision:++link.inputRevision});
-        if(compare)capture.set(sessionId,{chunks:[],bytes:0});
+        if(compare)capture.set(sessionId,{chunks:[],bytes:0,stamp});
         await bridge.request("session.input",{sessionId,data});
-      }catch(error){failures.push({sessionId,error:error.message});}
+      }catch(error){capture.delete(sessionId);failures.push({sessionId,error:error.message});}
     }
   }
   try{
     await Promise.all(Array.from({length:Math.min(8,ids.length)},worker));
     if(compare)await new Promise(done=>setTimeout(done,3000));
-    const samples=[...capture].map(([sessionId,item])=>({sessionId,
-      text:Buffer.concat(item.chunks).toString("utf8"),truncated:item.bytes>16384}));
-    return {sent:ids.length-failures.length,failures,samples};
-  }finally{captures.delete(capture);}
+    let echoToken;
+    if(compare&&capture.size&&windows.has(owner)){
+      releaseEcho(owner);
+      echoToken=randomUUID();
+      const timer=setTimeout(()=>releaseEcho(owner,echoToken),120000);
+      echoWindows.set(owner,{capture,token:echoToken,timer});
+    }
+    return {sent:ids.length-failures.length,failures,samples:echoSamples(capture),echoToken};
+  }finally{if(echoWindows.get(owner)?.capture!==capture)captures.delete(capture);}
 }
 const captures=new Set(),layouts=new Map(),toRestore=new Map();
 function saveLayouts(workspaceId,lastExit=false){
@@ -144,7 +177,7 @@ function searchWindows(window,{query,matchCase}){
   for(const pending of lookups.values())if(pending.owner===window)pending.finish();
   const key=randomUUID(),waiting=new Set(windows),items=[];
   return new Promise(resolve=>{
-    const finish=()=>{clearTimeout(timer);lookups.delete(key);resolve({items,missing:waiting.size});};
+    const finish=()=>{clearTimeout(timer);lookups.delete(key);resolve({items,missing:waiting.size,limited:items.length>=2500});};
     const timer=setTimeout(finish,5000);
     lookups.set(key,{owner:window,waiting,items,finish});
     relay({event:"search.query",key,query,owner:window.id,matchCase:!!matchCase});
@@ -153,8 +186,8 @@ function searchWindows(window,{query,matchCase}){
 function collectHits(window,{key,hits}){
   const entry=lookups.get(key);
   if(!entry||!entry.waiting.delete(window))return false;
-  if(Array.isArray(hits))for(const hit of hits.slice(0,80)){
-    if(entry.items.length>=400)break;
+  if(Array.isArray(hits))for(const hit of hits.slice(0,2500)){
+    if(entry.items.length>=2500)break;
     if(typeof hit?.id!=="string"||!Number.isSafeInteger(hit.row)||typeof hit.preview!=="string"||typeof hit.name!=="string")continue;
     entry.items.push({id:hit.id,row:hit.row,preview:hit.preview.slice(0,400),name:hit.name.slice(0,160),windowId:window.id});
   }
@@ -198,7 +231,7 @@ async function pick(window,{kind,name,multiple,sessionId,requestId}) {
   if(kind.startsWith("z")&&(!requestId||links.get(sessionId)?.window!==window))throw new Error("会话无效。");
   const save = kind==="zDownload" || kind==="saveBackup" || kind==="download";
   const backup = kind==="saveBackup" || kind==="backup";
-  const title = {zUpload:"选择 rz 上传文件",zDownload:"保存 sz 下载文件",backup:"打开 ApexShell 备份",saveBackup:"导出加密备份",key:"选择本地私钥",connections:"打开连接配置",connectionFolder:"选择配置文件夹",sourceFolder:"选择上传文件夹",downloadFolder:"选择下载目录",source:"选择上传文件",download:"保存下载文件"}[kind];
+  const title=pickerTitle(kind);
   const filters = backup ? [{name:"ApexShell",extensions:["apexbak"]}] : [];
   let file;
   if (save) {
@@ -270,7 +303,7 @@ async function request(event,method,data) {
     if(method==="app.stopTrace"){link.trace?.kill();return true;}
     return native.diagnose(link);
   }
-  if(method==="app.background")return appearance.background(window,args,bridge);
+  if(method==="app.background")return appearance.background(window,args,bridge,tr);
   if(method==="app.measureNode")return measureNode(args.id);
   if(method==="app.search")return searchWindows(window,args);
   if(method==="app.matches")return collectHits(window,args);
@@ -299,7 +332,13 @@ async function request(event,method,data) {
   if(method==="app.copy"){if(typeof args.text==="string"&&args.text)clipboard.writeText(args.text);return true;}
   if(method==="app.paste"){event.sender.paste();return true;}
   if(method==="app.targets")return [...links].filter(([,v])=>v.live).map(([id,v])=>({id,name:v.name,here:v.window===window,windowId:v.window.id}));
-  if(method==="app.broadcast")return broadcast(args);
+  if(method==="app.broadcast")return broadcast(window,args);
+  if(method==="app.echo"){
+    const active=echoWindows.get(window);
+    if(!active||active.token!==args.token)return [];
+    if(args.close){releaseEcho(window,args.token);return [];}
+    return echoSamples(active.capture,true);
+  }
   if(method==="app.return")return returnTab(window,id,args.closed);
   if(method==="app.forget"){
     if(window.detachedId===id){window.detachedId=window.returnHome=null;}
@@ -416,9 +455,10 @@ async function request(event,method,data) {
     if(method==="workspace.export"){
       args.replace=false;
       if(entry.exists){
-        const {response}=await dialog.showMessageBox(window,{type:"warning",title:"覆盖备份",message:"覆盖已有的加密备份？",detail:entry.file,
-          buttons:["取消","覆盖"],defaultId:0,cancelId:0});
-        if(response!==1)throw new Error("已取消覆盖，原备份未更改。");
+        const {response}=await dialog.showMessageBox(window,{type:"warning",title:tr("覆盖备份","Replace backup","覆寫備份"),
+          message:tr("覆盖已有的加密备份？","Replace the existing encrypted backup?","覆寫現有的加密備份？"),detail:entry.file,
+          buttons:[tr("取消","Cancel","取消"),tr("覆盖","Replace","覆寫")],defaultId:0,cancelId:0});
+        if(response!==1)throw new Error(tr("已取消覆盖，原备份未更改。","Backup unchanged.","已取消覆寫，原備份未變更。"));
         args.replace=true;
       }
     }
@@ -454,6 +494,7 @@ async function request(event,method,data) {
     if(!link&&["session.close","session.ack"].includes(method))return true;
     throw new Error("会话已关闭或已移至其他窗口。");
   }
+  if(method==="session.input"||method==="session.zUpload"||method==="session.zDownload")stopEchoSample(id);
   const control=["sftp.pause","sftp.resume","sftp.cancel"].includes(method)||(method==="session.ping"&&args.cancel===true);
   const missing=[];
   if((method==="sftp.batchUpload"||method==="session.ping")&&!control){
@@ -480,10 +521,11 @@ async function request(event,method,data) {
   if(method==="key.replace"||method==="sftp.download")picks.delete(data.fileToken);
   if(method==="sftp.batchUpload")for(const row of result.results)if(row.ok)
     sendTo(links.get(row.sessionId)?.window,{event:"session.refreshFiles",sessionId:row.sessionId});
-  if(typeof result?.unlocked==="boolean")tray.update(result);
+  if(typeof result?.unlocked==="boolean"){updateLanguage(result);tray.update(result);}
   if(method!=="workspace.state"&&typeof result?.unlocked==="boolean")relay({event:"workspace.changed",state:result},window);
+  if(method==="connection.stage")relay({event:"connection.clipboard",clipboard:result},window);
   if(method==="rdp.close")relay({event:"rdp.changed"},window);
-  if (["workspace.unlock","workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method)){picks.clear();layouts.clear();closeTools();for(const w of windows)editors.drop(w);}
+  if (["workspace.unlock","workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method)){picks.clear();layouts.clear();closeTools();for(const w of windows){releaseEcho(w);editors.drop(w);}}
   if(method==="rdp.list" || method==="rdp.close"){
     for(const [id,file] of rdpFiles){
       if(method==="rdp.list"?result.items.some(x=>x.leaseId===id):args.leaseId!==id)continue;
@@ -557,8 +599,15 @@ function createWindow(tool=null){
     window.webContents.on("will-attach-webview",event=>event.preventDefault());
     window.webContents.on("will-prevent-unload",event=>{
       const last=windows.size===1;
-      const choice=dialog.showMessageBoxSync(window,{type:"question",title:last?"退出 ApexShell":"关闭当前窗口",
-        message:last?"退出将断开 SSH 会话、端口转发和远程桌面代理，并停止文件传输。确定退出吗？":"当前窗口中的会话、端口转发和传输将停止。其他窗口和远程桌面代理会保持运行。",buttons:["取消",last?"退出":"关闭窗口"],defaultId:0,cancelId:0});
+      const choice=dialog.showMessageBoxSync(window,{type:"question",
+        title:last?tr("退出 ApexShell","Quit ApexShell","結束 ApexShell"):tr("关闭当前窗口","Close this window","關閉目前視窗"),
+        message:last?tr("退出将断开 SSH 会话、端口转发和远程桌面代理，并停止文件传输。确定退出吗？",
+          "Quitting will end SSH sessions, port forwarding, Remote Desktop proxies and file transfers. Quit ApexShell?",
+          "結束將中斷 SSH 工作階段、連接埠轉送和遠端桌面代理，並停止檔案傳輸。確定結束嗎？"):
+          tr("当前窗口中的会话、端口转发和传输将停止。其他窗口和远程桌面代理会保持运行。",
+          "Sessions, port forwarding and transfers in this window will stop. Other windows and Remote Desktop proxies will stay open.",
+          "目前視窗的工作階段、連接埠轉送和傳輸將停止。其他視窗和遠端桌面代理將繼續執行。"),
+        buttons:[tr("取消","Cancel","取消"),last?tr("退出","Quit","結束"):tr("关闭窗口","Close window","關閉視窗")],defaultId:0,cancelId:0});
       if(choice===1) event.preventDefault();
       else quitting=exitSnapshot=false;
     });
@@ -575,7 +624,7 @@ else {
     const root=path.join(app.getPath("userData"),"Workspaces");
     const binary=path.join(process.resourcesPath,"bridge","ApexShell.Bridge"+(process.platform==="win32"?".exe":""));
     bridge=new Bridge(binary,[root],route);
-    editors=native.editors(require("electron"),bridge);
+    editors=native.editors(require("electron"),bridge,tr);
     ipcMain.on("apex:drop",(event,paths)=>dropFiles(event,paths).catch(()=>{}));
     ipcMain.handle("apex:request", async (...args)=>{
       try { return {result:await request(...args)}; } catch(e) {return {error:e.message || "操作失败。"};}

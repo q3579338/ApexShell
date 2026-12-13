@@ -5,7 +5,7 @@ using ApexShell.Bridge;
 using SshWorkbench.Core;
 
 // All data, including the RSA key and every credential, is generated in a unique test directory.
-internal static class Program
+internal static partial class Program
 {
     private const string Master = "fixture-master-only", Password = "fixture-login-only", Backup = "fixture-backup-only";
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
@@ -61,6 +61,7 @@ internal static class Program
             CommandHistoryChecks.Run();
             ProfileParity.Run();
             DesktopToolsChecks.Run();
+            ConnectionClipboardChecks(root);
             ImportPreferencesChecks.Run();
             FinalShellKeyChecks.Run(root);
             Paths(root);

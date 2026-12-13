@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="ping.css">
 <link rel="stylesheet" href="filetools.css">
 <link rel="stylesheet" href="imports.css">
+<link rel="stylesheet" href="directory.css">
+<link rel="stylesheet" href="commands6.css">
 <link rel="stylesheet" href="language.css">
 <script defer src="vendor/xterm.js"></script>
 <script defer src="vendor/addon-fit.js"></script>
@@ -31,6 +33,7 @@
 <script defer src="imports.js"></script>
 <script defer src="metrics.js"></script>
 <script defer src="columns.js"></script>
+<script defer src="directory.js"></script>
 <script defer src="appearance.js"></script>
 <script defer src="options.js"></script>
 <script defer src="tabs.js"></script>
@@ -56,6 +59,7 @@
     <div class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索连接或分组" aria-label="搜索连接或分组"><kbd>Ctrl K</kbd></div>
     <select id="protocolFilter" aria-label="连接类型"><option value="">全部类型</option><option value="ssh">SSH</option><option value="rdp">RDP</option></select>
     <div class="bar section"><b>连接管理器</b><span class="fill"></span>
+      <button class="icon" id="folders" data-icon="more" title="分组与回收站"></button>
       <button class="icon" id="nodes" data-icon="network" title="VLESS 节点管理"></button>
       <button class="icon" id="addGroup" data-icon="folderPlus" title="新建分组"></button>
       <button class="icon" id="addServer" data-icon="plus" title="新建连接"></button>
@@ -69,7 +73,7 @@
     <header id="tabbar">
       <button class="icon" id="sideToggle" data-icon="panel" title="切换侧栏"></button>
       <div id="tabs" role="tablist"></div>
-      <button class="icon" id="newTab" data-icon="plus" title="新建连接"></button>
+      <button class="icon" id="newTab" data-icon="plus" title="新标签页 · 快速连接"></button>
       <span class="fill"></span>
       <button hidden id="rdpRoutes" class="plain"></button>
       <button class="plain" id="batch" data-icon="batch">多机上传</button>
@@ -81,6 +85,7 @@
       <div class="homeHead">
         <div><h1 id="heading">全部连接</h1><p id="totals"></p></div>
         <span class="fill"></span>
+        <button id="directoryTools" class="icon" data-icon="more" title="连接排序与操作"></button>
         <button id="batchRoute" data-icon="network">批量代理</button>
         <button id="importBackup" data-icon="import">导入备份</button>
         <button class="primary" id="newServer" data-icon="plus">新建连接</button>
@@ -110,7 +115,7 @@
             <button class="plain" id="upload" data-icon="upload">上传</button>
             <button class="plain" id="download" data-icon="download">下载</button>
           </div>
-          <div class="tableWrap"><table class="browser"><thead><tr><th>文件名</th><th>大小</th><th>修改时间</th><th>权限</th></tr></thead><tbody id="entries"></tbody></table>
+          <div class="tableWrap"><table class="browser"><thead><tr><th>文件名</th><th>大小</th><th>类型</th><th>修改时间</th><th>权限</th><th>用户/用户组</th></tr></thead><tbody id="entries"></tbody></table>
             <p class="hint" role="status" id="fileMessage"></p></div>
         </div>
         <div id="commands" hidden>

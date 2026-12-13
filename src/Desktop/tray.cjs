@@ -3,7 +3,8 @@
 // Own a tray icon only while the final window is hidden. An extra launch can always
 // recover the window on desktops where the status notifier area is not visible.
 function createTrayController({Tray,Menu,nativeImage,app},icon,mac){
-  let tray,hidden,enabled=false,language="zh-CN",revision=-1;
+  let tray,hidden,enabled=false,revision=-1;
+  const {update:updateLanguage,tr}=require("./native-language.cjs").nativeLanguage(app);
   function clear(){
     const current=tray;
     tray=hidden=null;
@@ -23,7 +24,7 @@ function createTrayController({Tray,Menu,nativeImage,app},icon,mac){
     if(typeof state?.unlocked!=="boolean"||state.revision<revision)return;
     revision=state.revision;
     enabled=state.unlocked&&state.settings?.closeToTray===true;
-    language=state.settings?.uiLanguage||"zh-CN";
+    updateLanguage(state);
     if(!enabled)restore();
   }
   function close(event,window,last,quitting){
@@ -31,9 +32,7 @@ function createTrayController({Tray,Menu,nativeImage,app},icon,mac){
     try{
       const image=nativeImage.createFromPath(icon);
       if(image.isEmpty())return;
-      const locale=language==="system"?app.getLocale():language;
-      const texts=/^en/i.test(locale)?["Show ApexShell","Quit"]:
-        /TW|HK|Hant/i.test(locale)?["顯示 ApexShell","結束"]:["显示 ApexShell","退出"];
+      const texts=[tr("显示 ApexShell","Show ApexShell","顯示 ApexShell"),tr("退出","Quit","結束")];
       const size=mac?18:22;
       tray=new Tray(image.resize({width:size,height:size}));
       tray.setToolTip("ApexShell");

@@ -24,6 +24,7 @@ internal sealed partial class WorkspaceHost : IDisposable
         public SshKeyLibrary Keys { get; }
         public WorkspaceCommands Commands { get; set; }
         public Workspace Workspace { get; set; }
+        public DirectorySelection? Selection { get; set; }
         public SshTransport Transport { get; }
 
         public Session(string directory, PortableVault vault)
@@ -112,6 +113,8 @@ internal sealed partial class WorkspaceHost : IDisposable
                 break;
             case "settings.background": return ReadBackground(args)!;
             case "settings.save": SaveOptions(args); break;
+            case "connection.stage": return StageConnections(args);
+            case "connection.paste": PasteConnections(args); break;
             case "server.move": MoveServers(args); break;
             case "server.save": SaveServer(args); break;
             case "server.delete": Delete(args, group: false); break;
@@ -192,6 +195,7 @@ internal sealed partial class WorkspaceHost : IDisposable
         {
             Revision = revision, Unlocked = active != null, Id = selected?.Id, Name = selected?.Name, Workspaces = choices,
             Groups = ws?.Groups.Select(g => new { g.Id, g.Name, g.ParentId }).ToArray() ?? [],
+            Clipboard = active?.Selection?.Summary,
             Trash = ws == null ? [] : TrashRows(ws),
             Nodes = ws?.VlessNodes.Select(node => new
             {

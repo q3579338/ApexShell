@@ -1,7 +1,7 @@
 "use strict";
 let layoutTimer;
 function rememberVisit(server){
-  api("history.visit",{id:server.id}).catch(()=>notify("未能保存最近连接。"));
+  api("history.visit",{id:server.id}).then(refreshAccessOrder).catch(()=>notify("未能保存最近连接。"));
 }
 async function showRecent(){
   const {ids}=await api("history.list");
@@ -20,7 +20,7 @@ async function showRecent(){
       filter.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();list.querySelector("button")?.click();}};
     }});
   if(result==="clear"){
-    if(await ask("清空最近连接","只清空访问记录，保留连接和登录设置。","清空",true))await api("history.clear");
+    if(await ask("清空最近连接","只清空访问记录，保留连接和登录设置。","清空",true)){await api("history.clear");await refreshAccessOrder();}
   }else if(result)await connect(result);
 }
 function captureLayout(){

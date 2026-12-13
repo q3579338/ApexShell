@@ -126,11 +126,9 @@ footer{height:31px;flex:none;background:var(--soft);border-top:1px solid var(--l
 .tools input,.tools select{height:29px;padding:2px 6px}
 .tools select{width:auto;max-width:240px}
 .browser td,.browser th{height:29px;font-size:13px}
-.browser{min-width:465px}
-.browser th:nth-child(2){width:clamp(80px,15%,180px)}
-.browser th:nth-child(3){width:clamp(145px,26%,320px)}
-.browser th:last-child{width:112px}
-.browser td:last-child{font:12px Apex Mono,monospace}
+.browser td:nth-child(5){font:12px Apex Mono,monospace}
+.columnGrip{position:absolute;z-index:2;right:0;top:5px;bottom:5px;width:8px;cursor:col-resize;touch-action:none;border-right:1px solid #cdd1d4}
+.columnGrip:is(:hover,:focus-visible){border-right:2px solid #528dc1}
 .browser td:first-child,.browser th:first-child{padding-left:15px}
 #fileMessage{padding:10px}
 #shortcuts{display:flex;align-content:flex-start;flex-wrap:wrap;gap:5px 10px;overflow:auto;padding:4px 12px}

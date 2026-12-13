@@ -1,0 +1,25 @@
+/* Keep the connection controls reachable even with a narrow sidebar. */
+#left{container-type:inline-size}
+#left .section{gap:2px}
+@container (max-width:250px){.find kbd{display:none}}
+#left .section>b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#left .section .icon{min-width:25px;min-height:26px;padding:3px}
+#tree .item.marked{background:#d7eafb;color:#17232e}
+#tree .item:focus-visible,#rows tr:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}
+#rows tr{scroll-margin-top:36px}
+.connections .keyNeeded{color:#925900;background:#fff8e9;border-color:#efd9a7}
+#directoryTools{flex:none}
+.directorySizes{display:grid;gap:8px}
+.trashBranch{margin:0 6px 3px 26px}
+.trashBranch summary{padding:5px 0;cursor:pointer;color:var(--blue);font-size:13px}
+.trashBranch .item{min-height:27px;font-size:13px}
+.trashBranch .item .truncate{min-width:0}
+.trashList .check{padding:5px}
+.trashList>div{border-bottom:1px solid var(--line)}
+.trashList>div:last-child{border-bottom:none}
+.termResults .item{height:auto;min-height:37px}
+.termResults mark,.hitText mark{background:#ffe6a5;color:inherit;border-radius:2px}
+.termResults .item[aria-selected=true]{background:#e5f1fd}
+.hitText{padding:9px 12px;border:1px solid var(--line);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(18vh,132px);overflow:auto;user-select:text;margin:0;font-size:13px}
+@media(max-width:880px){.homeHead{gap:5px;padding:13px 9px}.homeHead button{padding-inline:6px}.homeHead button:not(.icon) svg{display:none}.homeHead>div{flex:1}.homeHead>.fill{display:none}}
+@media(max-width:760px){.homeHead{flex-wrap:wrap}.homeHead>div{flex-basis:100%}.trashList .check{grid-template-columns:18px 20px minmax(0,1fr) 46px}.trashList .check span:last-child{grid-column:3/-1}}

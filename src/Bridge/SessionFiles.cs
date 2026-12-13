@@ -54,7 +54,7 @@ internal sealed partial class SessionHost
                     string path = requested is null or "" or "~" or "." ? files.Home : requested;
                     var entries = await files.ListAsync(path, ct);
                     return new { files.Home, path, entries };
-                }, cancel.Token);
+                }, cancel.Token, reopen: TransferFlag(args, "reconnect"));
             }
             if (method is "sftp.create" or "sftp.rename" or "sftp.remove" or "sftp.chmod" or "sftp.openText" or "sftp.saveText")
                 return await FileActionAsync(method, args, cancel.Token);
@@ -133,17 +133,30 @@ internal sealed partial class SessionHost
     }
 
     private async Task<object> WithFilesAsync(Tab? tab, Func<RemoteFiles, CancellationToken, Task<object>> action,
-        CancellationToken token)
+        CancellationToken token, bool reopen = false)
     {
         var terminal = Connected(tab);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token, tab!.Token);
         var ct = cancel.Token;
-        await tab.FileGate.WaitAsync(ct);
+        // Never tear down a channel during an active or paused transfer, or queue
+        // a delayed reset that might run after the user has resumed work.
+        if (reopen)
+        {
+            if (!await tab.FileGate.WaitAsync(0, ct))
+                throw new InvalidOperationException("当前有文件操作，请完成或取消后再重连 SFTP。");
+        }
+        else await tab.FileGate.WaitAsync(ct);
         try
         {
             await fileSlots.WaitAsync(ct);
             try
             {
+                if (reopen)
+                {
+                    var previous = tab.Files;
+                    tab.Files = null;
+                    previous?.Dispose();
+                }
                 // This connection must match the live terminal, including a key trusted only once.
                 tab.Files ??= await tab.Transport.OpenSftpAsync(tab.Server, tab.Secret, ct, route: tab.Route, terminal: terminal);
                 return await action(tab.Files, ct);

@@ -1,15 +1,15 @@
 "use strict";
 function resetConnectionFilters(){
-  app.group=null;app.filter=$("search").value="";app.protocolFilter=$("protocolFilter").value="";
+  directory.filterFolded=false;app.group=null;app.filter=$("search").value="";app.protocolFilter=$("protocolFilter").value="";
 }
 function setState(next) {
   if(app.state?.revision>next.revision)return;
   const changed=next.id!==app.state?.id || next.unlocked!==app.state?.unlocked;
   if(changed){
-    resetSelection();clearInterval(rdpTimer);$("rdpRoutes").hidden=true;
+    clearDirectoryState();resetSelection();clearInterval(rdpTimer);$("rdpRoutes").hidden=true;
     app.collapsed.clear();resetConnectionFilters();app.commandGroup=null;
     $("protocolFilter").onchange=e=>{
-      app.protocolFilter=e.target.value;renderTree();renderHome();
+      directory.filterFolded=false;app.protocolFilter=e.target.value;renderTree();renderHome();
     };
     $("shortcuts").replaceChildren();$("commandGroups").replaceChildren();
     $("tree").replaceChildren();$("rows").replaceChildren();$("entries").replaceChildren();
@@ -30,13 +30,14 @@ function setState(next) {
   if(changed){resetCommandDraft();$("context").hidden=true;$("context").replaceChildren();}
   if(refreshOptions){syncOptions();if(next.unlocked&&!changed)tabDetails();}
   if(app.group&&!next.groups.some(g=>g.id===app.group))app.group=null;
+  if(!changed)$("context").hidden=true;
   $("start").hidden=next.unlocked;$("shell").hidden=!next.unlocked;
   if(!next.unlocked){renderWelcome();return;}
   $("space").replaceChildren(Object.assign(el("img"),{src:"icon.png",alt:""}),el("span","truncate",next.name),icon("down","chevron"));
   $("space").title=next.name+" · 切换工作区";
   renderTree();renderHome();renderTabs();renderCommands();
   if(changed) {
-    activate(null);
+    activate(null);refreshAccessOrder();
     if(next.settings===null)notify("终端设置无法读取，暂用默认值。原文件已保留。");
     if(next.commandError)notify("快捷命令库无法读取，已暂停命令编辑和备份导出。");
   }
@@ -169,29 +170,33 @@ async function groupEditor(group={},parentId=app.group){
     ()=>mutate("group.save",{id:group.id,name:name.value,parentId:parent.value||null}));
 }
 async function removeGroup(group){
+  const expectedRevision=app.state.revision;
   const warning=app.filter||app.protocolFilter?tr("筛选隐藏的连接也会移到回收站。","This includes connections hidden by the current filters.","篩選隱藏的連線也會移至資源回收筒。"):"";
   if(await ask("删除分组","「"+group.name+"」及其所有子分组和连接将一起移到回收站。已打开的会话会保持连接。"+warning,"删除",true))
-    await mutate("group.delete",{id:group.id,includeChildren:true});
+    await mutate("group.delete",{id:group.id,includeChildren:true,expectedRevision});
 }
 async function removeServer(server){
+  const expectedRevision=app.state.revision;
   const rows=Array.isArray(server)?server:[server];
   const label=rows.length===1?"「"+rows[0].name+"」":"选中的 "+rows.length+" 条连接";
   if(await ask("删除连接","确定将"+label+"移到回收站？已打开的会话会保持连接。","删除",true))
-    await mutate("server.delete",{serverIds:rows.map(s=>verifiedServer(s).id)});
+    await mutate("server.delete",{serverIds:rows.map(s=>verifiedServer(s).id),expectedRevision});
 }
 async function showTrash(){
-  const list=el("div","targets trashList"),entries=app.state.trash.map(r=>{
+  const list=el("div","targets trashList"),find=field("",uiText("搜索已删除的分组或连接"),"search"),entries=app.state.trash.map(r=>{
     const caption=r.kind==="group"?"分组":r.kind.toUpperCase();
     const row=check(""),when=r.deletedAt?new Date(r.deletedAt).toLocaleString():"";
     row.append(r.kind==="group"?icon("folder","folder"):serverIcon({protocol:r.kind}),
       el("span","truncate",r.name),el("span","hint",caption),el("span","hint",when));
-    row.title=r.name;list.append(row);
-    return {id:r.id,row};
+    row.title=r.name;const block=trashEntry(r,row);list.append(block);
+    return {id:r.id,row,block,r};
   });
   if(!entries.length)return modal("回收站",[paragraph("回收站为空。")],"关闭",()=>true,{only:true});
-  const restored=await modal("回收站",[paragraph("已删除的项目保留 30 天。恢复分组时，一起删除的子分组和连接也会还原。"),list],
+  find.oninput=()=>filterTrash(entries,find.value);
+  find.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+  const restored=await modal("回收站",[paragraph("已删除的项目保留 30 天。恢复分组时，一起删除的子分组和连接也会还原。"),find,list],
     "恢复所选",()=>{
-      const ids=entries.filter(v=>v.row.firstChild.checked).map(v=>v.id);
+      const ids=entries.filter(v=>!v.block.hidden&&v.row.firstChild.checked).map(v=>v.id);
       if(!ids.length)throw new Error("请先勾选要恢复的项目。");
       return mutate("trash.restore",{ids});
     },{wide:true});
@@ -212,13 +217,13 @@ async function serverEditor(s={},groupId=app.group,tab=0){
   const protocol=select([["ssh","SSH"],["rdp","Windows · RDP"]],s.protocol||"ssh");
   const group=groupSelect(s.id?s.groupId:groupId),name=field(s.name,"默认使用主机地址"),host=field(s.host,"IP 地址或域名");
   const port=field(s.port||22,"","number"),user=field(s.username),password=secret(s.hasPassword?"••••••••   已保存，留空保留":"留空则连接时询问");
-  const hasExternal=s.authentication==="privateKey"&&!s.managedKeyId;
+  const hasExternal=needsKey(s);
   const auth=select([["","密码"],...app.state.keys.map(k=>[k.id,"私钥 · "+k.name]),
     ...(hasExternal?[["external","外部私钥 · 需重新导入"]]:[])],hasExternal?"external":s.managedKeyId||"");
   const clear=check("清除已保存的密码"),notes=el("textarea");notes.value=s.notes||"";
   const width=field(s.rdpDisplay?.width,"默认","number"),height=field(s.rdpDisplay?.height,"默认","number");
   const full=check("全屏",s.rdpDisplay?.fullScreen);
-  const rdp=pair(label("宽度",width),label("高度",height)),credentials=label("认证方式",auth);
+  const rdp=displayPresets(width,height),credentials=label("认证方式",auth);
   const pw=label("登录密码",password);
   const prompt=paragraph(tr("双击用默认客户端。已存密码的直连可右键选用 FreeRDP 3。通过代理连接时需在客户端输入密码。",
     "Double-click for your default client. Direct connections can use saved passwords via FreeRDP 3 from the context menu. Proxies require a password prompt.",
@@ -243,6 +248,7 @@ async function serverEditor(s={},groupId=app.group,tab=0){
   auth.onchange=sync;sync();net.go(tab);
   await modal(s.id?"编辑连接":"新建连接",[net.tabBar,...net.pages],"保存",()=>{
     const ssh=protocol.value==="ssh",key=ssh&&auth.value;
+    if(!ssh&&rdp.custom()&&(!width.value||!height.value))throw new Error(uiText("请输入自定义分辨率的宽度和高度。"));
     return mutate("server.save",{...net.data(),encoding:ssh?encoding.value:undefined,id:s.id,name:name.value.trim()||host.value.trim(),protocol:protocol.value,groupId:group.value||null,
       host:host.value.trim(),port:Number(port.value),username:user.value,authentication:key?"privateKey":"password",
       managedKeyId:key&&key!=="external"?key:null,password:key?"":password.value,clearPassword:!key&&clear.firstChild.checked,
@@ -254,9 +260,10 @@ function serverMenu(e,s){
   if(s.protocol==="rdp"&&s.hasPassword&&!s.requiresProxy&&(!s.route||s.route==="direct"))
     items.push(["key",tr("用工作区密码连接…","Connect with saved password…","用工作區密碼連線…"),()=>openSavedDesktop(verifiedServer(s))]);
   items.push(["edit","编辑连接",()=>serverEditor(s)],null,["network","代理服务器",()=>serverEditor(s,app.group,1)]);
+  if(s.protocol==="ssh"&&s.authentication==="privateKey")items.push(["key",uiText("选择私钥…"),()=>chooseConnectionKey(s)]);
   items.push(["folder","移动到分组…",()=>chooseGroup([s])],["file","复制主机地址",()=>api("app.copy",{text:s.host})]);
   if(s.protocol==="ssh")items.push(["external","隧道",()=>serverEditor(s,app.group,2)]);
-  items.push(["network","设置 VLESS",()=>assignNodes([s])],null,["trash","删除连接",()=>removeServer(s)]);
+  items.push(["network","设置 VLESS",()=>assignNodes([s])],null,...clipboardItems([s],s.groupId),null,["trash","删除连接",()=>removeServer(s)]);
   menu(e,items);
 }
 function serverIcon(s){return s.protocol==="ssh"?icon("terminal","ssh"):icon("rdp","rdp");}
@@ -266,6 +273,7 @@ function matches(s,path){
 }
 function renderTree(){
   const tree=$("tree"),s=app.state,groupName=names(),shown=new Set();
+  resetTreeMarks();
   const filtered=!!(app.filter||app.protocolFilter);
   let count=0;
   const content=document.createDocumentFragment();
@@ -287,29 +295,37 @@ function renderTree(){
       if(shown.has(g.id)||level>100)continue;
       if(!counts.has(g.id)&&(app.protocolFilter||app.filter&&!groupName(g.id).toLowerCase().includes(app.filter)))continue;
       shown.add(g.id);
-      const closed=!filtered&&app.collapsed.has(g.id);
-      const item=btn("",()=>{
-        if(!filtered){if(closed)app.collapsed.delete(g.id);else app.collapsed.add(g.id);}
+      const closed=app.collapsed.has(g.id)&&(!filtered||directory.filterFolded);
+      const item=btn("",e=>{
+        if(selectTreeItem(item,e))return;
+        if(filtered&&!directory.filterFolded){app.collapsed.clear();directory.filterFolded=true;}
+        if(closed)app.collapsed.delete(g.id);else app.collapsed.add(g.id);
         app.group=g.id;activate(null);
+        const focus=treeItems().find(n=>n.record===g);
+        if(focus){directory.anchor=focus;focus.focus({preventScroll:true});}
       },"item"+(!app.active&&app.group===g.id?" selected":""));
       item.setAttribute("aria-expanded",String(!closed));
       item.append(icon(closed?"right":"down","chevron"),icon("folder","folder"),el("span","",g.name),el("span","count",counts.get(g.id)||0));
-      item.oncontextmenu=e=>menu(e,[["plus","新建连接",()=>serverEditor({},g.id)],["folderPlus","新建子分组",()=>groupEditor({},g.id)],
-        ["terminal","打开分组内连接",()=>openSelection(groupRows(g.id))],["edit","编辑分组",()=>groupEditor(g)],["network","为此分组设置 VLESS",()=>assignNodes(groupRows(g.id))],null,["trash","删除分组",()=>removeGroup(g)]]);
+      wireTreeItem(item,g,true,level);
+      item.oncontextmenu=e=>treeMenu(e,item,()=>menu(e,[["plus","新建连接",()=>serverEditor({},g.id)],["folderPlus","新建子分组",()=>groupEditor({},g.id)],
+        ["terminal","打开分组内连接",()=>openSelection(groupRows(g.id))],["edit","编辑分组",()=>groupEditor(g)],["network","为此分组设置 VLESS",()=>assignNodes(groupRows(g.id))],null,...clipboardItems([g],g.id),null,["trash","删除分组",()=>removeGroup(g)]]));
       folderDrop(item,g.id);
       append(item,level);if(!closed)walk(g.id,level+1);
     }
     for(const server of servers.get(id)||[]){
       const selected=app.tabs.get(app.active)?.server.id===server.id;
-      const item=btn("",()=>connect(server),"item"+(selected?" selected":""));
+      const item=btn("",e=>selectTreeItem(item,e)||connect(server),"item"+(selected?" selected":""));
+      wireTreeItem(item,server,false,level);
       item.append(serverIcon(server),el("span","truncate",server.name));
       item.title=server.name+"\n"+server.username+"@"+endpoint(server)+"\n"+connectionSummary(server);
-      serverDrag(item,server);item.oncontextmenu=e=>serverMenu(e,server);append(item,level+1);
+      serverDrag(item,server);item.oncontextmenu=e=>treeMenu(e,item,()=>serverMenu(e,server));append(item,level+1);
     }
   }
-  const all=btn("全部连接",()=>{app.group=null;activate(null);},"item"+(!app.active&&!app.group?" selected":""),"grid");
+  const all=btn("全部连接",()=>{app.group=null;activate(null);tree.firstElementChild?.focus({preventScroll:true});},"item"+(!app.active&&!app.group?" selected":""),"grid");
+  all.oncontextmenu=folderMenu;all.onkeydown=guard(e=>treeKey(e,all));
   folderDrop(all,null);all.append(el("span","count",count));append(all,0);walk(null,0);
   tree.replaceChildren(content);
+  tree.oncontextmenu=e=>{if(e.target===tree)folderMenu(e);};
 }
 function groupRows(groupId,path=names()){
   const included=new Set([groupId]);
@@ -364,24 +380,28 @@ function renderHome(){
     const row=el("tr"),open=btn("连接",()=>connect(s),"plain"),edit=hint(btn("",()=>serverEditor(s),"icon","edit"),"编辑连接");
     const cell=(text,glyph)=>hint(el("td","",glyph,text),String(text));
     row.append(cell(s.name,serverIcon(s)),cell(s.host),cell(s.port),cell(s.username),cell(connectionSummary(s)),cell(group(s.groupId)||uiText("未分组")),cell(s.notes||s.importNote||""),el("td","",open,edit));
+    if(needsKey(s)){
+      const fix=hint(btn("",()=>chooseConnectionKey(s),"icon keyNeeded","key"),uiText("为此连接选择私钥"));
+      fix.setAttribute("aria-label",fix.title);row.lastElementChild.replaceChildren(fix,edit);
+    }
     row.tabIndex=0;row.dataset.id=s.id;serverDrag(row,s);
     row.ondblclick=guard(e=>{if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.target.closest("button"))return connect(s);});
     row.onkeydown=guard(e=>{
-      if(e.target!==row)return;
-      const selected=marked.has(s.id)?selectedServers():[s];
-      if(e.key==="Enter")return selected.length>1?openSelection(selected):connect(s);
+      if(e.target!==row||rowNavigation(e,row,s,list))return;
+      const selected=marked.size?selectedServers():[s];
+      if(e.key==="Enter"){e.preventDefault();return selected.length>1?openSelection(selected):connect(selected[0]);}
       if(e.key==="Delete")return removeServer(selected);
-      if(e.key==="F2")return serverEditor(s);
-      if((e.ctrlKey||e.metaKey)&&e.key==="a"){e.preventDefault();for(const item of list)marked.add(item.id);updateSelection();}
+      if(e.key==="F2"&&selected.length===1)return serverEditor(selected[0]);
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"){e.preventDefault();for(const item of list)marked.add(item.id);updateSelection();}
     });
-    row.onclick=e=>{if(!e.target.closest("button"))markRow(s,list,e);};
+    row.onclick=e=>{if(!e.target.closest("button")){row.focus({preventScroll:true});markRow(s,list,e);}};
     row.oncontextmenu=e=>{
       if(!marked.has(s.id))markRow(s,list,{});
       if(marked.size===1)return serverMenu(e,s);
       const selected=selectedServers();
       menu(e,[["external","打开选中的 "+selected.length+" 条连接",()=>openSelection(selected)],
         ["network","为选中的 "+selected.length+" 条连接设置 VLESS",()=>assignNodes(selected)],null,
-        ["folder","移动到分组…",()=>chooseGroup(selected)],["trash","删除选中的 "+selected.length+" 条连接",()=>removeServer(selected)]]);
+        ...clipboardItems(selected,app.group,false),["folder","移动到分组…",()=>chooseGroup(selected)],null,["trash","删除选中的 "+selected.length+" 条连接",()=>removeServer(selected)]]);
     };
     body.append(row);
   }

@@ -168,6 +168,12 @@ async def exercise(wire, root, password, client_key):
         assert auth == [], 'authentication ran before trust'
         await connect('a', servers[0], keys[0], 'once')
         assert (await wire.rpc('sftp.list', sessionId='a'))['entries'] == []
+        before = len(auth)
+        await wire.rpc('sftp.list', sessionId='a')
+        assert len(auth) == before, 'ordinary directory refresh unexpectedly reconnected'
+        assert (await wire.rpc('sftp.list', sessionId='a', reconnect=True))['entries'] == []
+        assert len(auth) == before + 1, 'SFTP did not open exactly one fresh connection'
+        print('PASS explicit SFTP reconnect and ordinary refresh reuse the live terminal identity')
         await connect('saved', servers[0], keys[0])
         await wire.rpc('session.close', sessionId='saved')
         await wire.rpc('session.open', fail=True, sessionId='bad', serverId=servers[0], secret='incorrect')
@@ -235,6 +241,8 @@ async def exercise(wire, root, password, client_key):
         ticket = wire.send('sftp.batchUpload', sessionIds=list('abcde'), localPath=str(local),
                            remotePath='/queued.bin', operationId='queued')
         await asyncio.wait_for(writing.wait(), 5)
+        busy = await asyncio.wait_for(wire.rpc('sftp.list', sessionId='a', reconnect=True, fail=True), 3)
+        assert '当前有文件操作' in busy, busy
         await wire.rpc('session.close', sessionId='e')
         await wire.take(sessionId='e', event='session.closed')
         await connect('e', servers[4])

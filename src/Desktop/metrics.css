@@ -2,10 +2,21 @@
 #monitor h2{margin:0}
 #monitor .bar{gap:2px}
 #monitor button.plain{min-height:23px;padding:2px 4px;color:var(--blue)}
-#monitor .metricTop{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}
-#monitor button.metricTopRow{width:100%;justify-content:space-between;color:inherit}
-#monitor .meter{margin-top:4px;height:18px}
-#monitor .meter span{line-height:18px}
+#monitor .metricTop,#monitor button.metricTopRow{display:grid;grid-template-columns:minmax(0,1fr) 52px 68px;gap:2px;align-items:center;text-align:left}
+#monitor .metricTop{margin-top:6px;border-top:1px solid var(--line);padding:4px 5px 0}
+#monitor .metricTop button{justify-self:end;padding-inline:0}
+#monitor .metricTop button[aria-pressed=false]{color:var(--muted)}
+#monitor button.metricTopRow{width:100%;color:inherit}
+#monitor .metricTopRow span+span{text-align:right;background:linear-gradient(to left,#b0ddb6 var(--usage),transparent var(--usage))}
+#monitor .metricTopRow span:last-child{background:linear-gradient(to left,#f6d2ad var(--usage),transparent var(--usage))}
+#monitor .meter{margin-top:4px;height:auto;min-height:18px}
+#monitor .meter>span{display:flex;line-height:18px;align-items:center;gap:3px}
+#monitor .meter b{font-weight:500;text-align:right}
+#monitor select{margin-top:6px;height:25px;padding:1px 5px}
+#monitor .metricElapsed,#monitor .metricMountLabel{display:flex;margin-top:6px}
+#monitor .metricElapsed{color:var(--blue)}
+#monitor .meter .truncate{width:auto;padding:0;display:block;line-height:18px}
+#monitor .metricMountLabel~.meter b{white-space:nowrap}
 .metricStamp,.metricLoad{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .metricStamp{margin-top:4px}
 .metricRates,.metricSparks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}

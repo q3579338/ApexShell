@@ -9,11 +9,17 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
   const percent=n=>Number.isFinite(n)?Math.round(n*10)/10+"%":"—";
   const speed=n=>n==null?"—":formatSize(Math.round(n))+"/s";
   const clock=stamp=>new Date(stamp).toTimeString().slice(0,8);
-  const uptime=n=>n>=0?(n>=86400?Math.floor(n/86400)+" 天 ":"")+Math.floor(n/3600)%24+" 小时 "+Math.floor(n/60)%60+" 分":"—";
+  const uptime=n=>n>=0?(n>=86400?Math.floor(n/86400)+tr(" 天 "," d "," 天 "):"")+Math.floor(n/3600)%24+tr(" 小时 "," h "," 小時 ")+Math.floor(n/60)%60+tr(" 分"," min"," 分"):"—";
+  const capacity=(value,total)=>total>0?formatSize(value)+" / "+formatSize(total):"—";
+  const disks=s=>s.mounts?.length?s.mounts:[{name:"/",capacity:s.diskBytes,free:s.diskBytes-s.diskUsed}];
+  const reading=()=>tr("正在读取系统信息…","Reading system information…","正在讀取系統資訊…");
+  const sampled=()=>tr("上次采样 ","Last sample ","上次取樣 ");
+  const running=()=>tr("运行 ","Uptime ","運作 ");
+  const loadLabel=()=>tr("负载","Load","負載");
   const load=s=>s.load?.trim().split(/\s+/).join(" / ")||"—";
   const title=(name,value)=>hint(el("span","truncate",value),name+" · "+value);
   const waiting=new Set();
-  let panel=null,inFlight=0;
+  let panel=null,side=null,inFlight=0;
 
   function rates(now,last,seconds){
     const rate=k=>seconds>0&&last?.[k]>=0&&now?.[k]>=last[k]?(now[k]-last[k])/seconds:null;
@@ -22,7 +28,7 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
   function record(t,s,elapsed){
     const m=state(t),stamp=Date.parse(s.sampled),prev=latest(t);
     if(!Number.isFinite(stamp)||!Number.isFinite(s.total)||!Array.isArray(s.processes))
-      throw new Error("系统信息不完整。");
+      throw new Error(tr("系统信息不完整。","Incomplete system information.","系統資訊不完整。"));
     if(prev&&stamp===prev.stamp)return;
     // Keep only the current process list. Never compare counters across a restart or a sampling gap.
     const old=t.snapshot,seconds=prev?(stamp-prev.stamp)/1000:0;
@@ -46,13 +52,14 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
   }
   async function sample(t){
     const m=state(t),start=performance.now();
-    m.reading=true;m.retryAfter=Date.now()+4500;inFlight++;
+    m.reading=true;m.retryAfter=Date.now()+2650;inFlight++;
     try{
-      const s=await api("session.monitor",{sessionId:t.id,stamp:t.stamp});
+      const force=m.force===true;m.force=false;
+      const s=await api("session.monitor",{sessionId:t.id,stamp:t.stamp,force});
       if(!enabled(t))return;
       record(t,s,performance.now()-start);m.error=null;
     }catch(e){
-      m.error=e.message||"无法读取 Linux 系统信息。";m.retryAfter=Date.now()+15000;
+      m.error=e.message||tr("无法读取 Linux 系统信息。","Could not read Linux system information.","無法讀取 Linux 系統資訊。");m.retryAfter=Date.now()+15000;
     }finally{
       m.reading=false;inFlight--;
       pump();
@@ -76,7 +83,10 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
   function pollMonitor(force=false){
     if(document.hidden||panel&&!panel.auto.checked&&!force)return;
     for(const t of panel&&!panel.tab?online():[panel?.tab||currentTab()]){
-      if(visible(t)&&!state(t).reading&&(force||Date.now()>=state(t).retryAfter))waiting.add(t);
+      if(visible(t)&&!state(t).reading&&(force||Date.now()>=state(t).retryAfter)){
+        if(force)state(t).force=true;
+        waiting.add(t);
+      }
     }
     pump();
     updateRefresh();
@@ -100,7 +110,7 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
       const format=fixed?percent:key==="elapsed"?n=>n+" ms":speed;
       const title=document.createElementNS(ns,"title");
       title.textContent=clock(history[0].stamp)+" – "+clock(history.at(-1).stamp)+
-        "　最低 "+format(Math.min(...samples))+"　最高 "+format(Math.max(...samples));
+        "　"+uiText("最小")+" "+format(Math.min(...samples))+"　"+uiText("最大")+" "+format(Math.max(...samples));
       svg.append(title);
     }
     const path=document.createElementNS(ns,"path");
@@ -120,48 +130,105 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
     return el("div","meter",fill,el("span","",name,el("b","",caption)));
   }
   function warning(t){
-    if(!live(t))return "此会话已断开。";
-    if(!enabled(t))return "此连接已关闭 Exec Channel。";
+    if(!live(t))return tr("此会话已断开。","This session has disconnected.","此工作階段已中斷。");
+    if(!enabled(t))return tr("此连接已关闭 Exec Channel。","Exec Channel is disabled for this connection.","此連線已關閉 Exec Channel。");
     return state(t).error;
+  }
+  function updateNic(nic,s,preferred){
+    const names=["",...(s.interfaces||[]).map(n=>n.name)],all=uiText("全部网卡");
+    nic.setAttribute("aria-label",uiText("网络接口"));
+    if(names.length!==nic.length||names.some((name,i)=>nic.options[i]?.value!==name)||nic.options[0].text!==all)
+      nic.replaceChildren(...names.map(name=>new Option(name||all,name)));
+    // The sidebar starts on the busiest adapter. An explicit total is also a valid choice.
+    if(!names.includes(preferred)){
+      const busiest=s.interfaces?.reduce((a,b)=>!a||b.received+b.sent>a.received+a.sent?b:a,null);
+      preferred=busiest?.name||"";
+    }
+    if(nic.value!==preferred)nic.value=preferred;
+    nic.title=preferred||all;
+    return preferred;
+  }
+  function topProcesses(t,s,m){
+    const memory=p=>p.residentBytes>=0?p.residentBytes:p.memory/100*s.memoryBytes;
+    const cell=(text,value)=>{
+      const node=hint(el("span","truncate",text),text);
+      node.style.setProperty("--usage",Math.min(100,Math.max(0,value))+"%");
+      return node;
+    };
+    const sort=(label,byMemory)=>{
+      const active=!!m.byMemory===byMemory;
+      const b=btn(label+(active?" ↓":""),()=>{m.byMemory=byMemory;sidebar();},"plain");
+      b.setAttribute("aria-pressed",String(active));
+      return b;
+    };
+    const head=el("div","metricTop",el("b","truncate",uiText("进程")),sort("CPU",false),sort(uiText("内存"),true));
+    const rows=[head];
+    for(const proc of [...s.processes].sort((a,b)=>m.byMemory?memory(b)-memory(a):b.cpu-a.cpu).slice(0,4)){
+      const row=btn("",()=>openPanel(t,true,proc),"plain metricTopRow");
+      const size=proc.residentBytes>=0?formatSize(proc.residentBytes):"≈"+formatSize(Math.round(memory(proc)));
+      row.append(title("PID "+proc.id,proc.name),cell(percent(proc.cpu),proc.cpu),cell(size,pct(memory(proc),s.memoryBytes)));
+      rows.push(row);
+    }
+    return rows;
   }
   function sidebar(){
     const view=$("monitor"),t=currentTab();
     view.hidden=!live(t);
-    if(view.hidden){view.replaceChildren();return;}
-    const s=t.snapshot,h=latest(t),error=warning(t);
-    const head=el("div","bar",hint(el("h2","truncate fill","系统信息 · "+t.server.name),t.server.name),
-      btn("详情",()=>showMonitor(t),"plain"),btn("进程",()=>showMonitor(t,true),"plain"));
-    const rows=[head];
+    if(view.hidden){side=null;view.replaceChildren();return;}
+    const s=t.snapshot,h=latest(t),error=warning(t),m=state(t);
+    // Keep the selector mounted so refreshes do not dismiss its native popup.
+    if(side?.tab!==t){
+      const nic=select([]),before=el("div"),after=el("div");
+      nic.onchange=()=>{m.nic=nic.value;sidebar();};
+      side={tab:t,nic,before,after};
+      view.replaceChildren(before,nic,after);
+      view.scrollTop=0;
+    }
+    const {before,nic,after}=side;
+    const details=btn(uiText("详情"),()=>showMonitor(t),"plain"),processes=btn(uiText("进程"),()=>showMonitor(t,true),"plain");
+    details.disabled=processes.disabled=!enabled(t);
+    const copy=hint(btn(uiText("复制"),async()=>{
+      await api("app.copy",{text:t.server.host});
+      notify(tr("主机地址已复制。","Host address copied.","主機位址已複製。"));
+    },"plain"),uiText("复制主机地址"));
+    const rows=[el("div","bar",hint(el("h2","truncate fill",t.server.name),t.server.name),details,processes),
+      el("div","bar",el("i","dot connected"),hint(el("span","truncate fill",t.server.host),t.server.host),copy)];
+    const extra=[];
     if(error){
       rows.push(paragraph(error,enabled(t)?"inlineError":"hint"));
-      if(enabled(t))rows.push(btn("重新采样",()=>pollMonitor(true),"plain","refresh"));
+      if(enabled(t))rows.push(btn(uiText("重新采样"),()=>pollMonitor(true),"plain","refresh"));
     }
-    if(!s||!h){
-      if(!error)rows.push(paragraph("正在读取系统信息…"));
+    nic.hidden=!s||!h||!enabled(t);
+    if(nic.hidden){
+      if(!error)rows.push(paragraph(reading()));
     }else{
-      rows.push(el("div","metricStamp",(error?"上次采样 ":"")+clock(h.stamp)+" · 运行 "+uptime(s.uptime)),
-        hint(el("div","metricLoad","负载　"+load(s)),"最近 1 / 5 / 15 分钟"),
-        gauge("CPU",h.cpu,"#b0ddb6"),gauge("内存",h.memory,"#f6d2ad"),
-        gauge("交换",h.swap,"#d8d0ef",s.swapTotal===0?"未启用":percent(h.swap)),gauge("磁盘 /",h.disk,"#bfdbef"),
-        el("div","metricRates",el("span","metricDown","↓ "+speed(h.down)),el("span","metricUp","↑ "+speed(h.up))));
-      if(h.down!=null||h.up!=null)rows.push(el("div","metricSparks",chart(state(t).history,"down"),chart(state(t).history,"up")));
-      if(s.processes.length){
-        const byMemory=state(t).byMemory;
-        rows.push(el("div","bar metricTop",el("b","fill","进程"),
-          btn(byMemory?"内存 ↓":"CPU ↓",()=>{state(t).byMemory=!byMemory;sidebar();},"plain")));
-        for(const proc of [...s.processes].sort((a,b)=>byMemory?b.memory-a.memory:b.cpu-a.cpu).slice(0,4)){
-          const row=btn("",()=>openPanel(t,true,proc),"plain metricTopRow");
-          row.append(title("PID "+proc.id,proc.name),percent(byMemory?proc.memory:proc.cpu));rows.push(row);
-        }
+      const sizes=(used,total,value)=>total>0?capacity(used,total)+" · "+percent(value):percent(value);
+      rows.push(el("div","metricStamp",(error?sampled():"")+clock(h.stamp)+" · "+running()+uptime(s.uptime)),
+        hint(el("div","metricLoad",loadLabel()+"　"+load(s)),uiText("最近 1 / 5 / 15 分钟")),
+        gauge("CPU",h.cpu,"#b0ddb6"),gauge(uiText("内存"),h.memory,"#f6d2ad",sizes(s.memoryBytes-s.availableBytes,s.memoryBytes,h.memory)),
+        gauge(uiText("交换"),h.swap,"#d8d0ef",s.swapTotal===0?uiText("未启用"):sizes(s.swapTotal-s.swapFree,s.swapTotal,h.swap)),
+        gauge(uiText("磁盘 /"),h.disk,"#bfdbef"));
+      m.nic=updateNic(nic,s,m.nic);
+      const r=m.nic?h.nics.get(m.nic):h;
+      extra.push(el("div","metricRates",el("span","metricDown","↓ "+speed(r?.down)),el("span","metricUp","↑ "+speed(r?.up))),
+        el("div","metricSparks",chart(m.history,"down",m.nic),chart(m.history,"up",m.nic)),
+        hint(el("div","bar metricElapsed",el("span","fill",uiText("采样耗时")),h.elapsed+" ms"),uiText("含执行及传输时间")),
+        chart(m.history,"elapsed"));
+      if(s.processes.length)extra.push(...topProcesses(t,s,m));
+      else extra.push(paragraph(uiText("无进程数据，请检查 ps 是否可用。")));
+      extra.push(el("b","metricMountLabel",uiText("挂载点 · 可用 / 容量")));
+      for(const disk of disks(s)){
+        const row=gauge(el("span","truncate",disk.name),pct(disk.capacity-disk.free,disk.capacity),"#bfdbef",capacity(disk.free,disk.capacity));
+        extra.push(hint(row,disk.name+" · "+capacity(disk.free,disk.capacity)));
       }
     }
-    view.replaceChildren(...rows);
+    before.replaceChildren(...rows);
+    after.replaceChildren(...extra);
   }
   function drawMonitor(){sidebar();pollMonitor();}
 
   function overview(t){
-    const box=el("div","metricOverview"),nic=select([["","全部网卡"]],"");
-    nic.setAttribute("aria-label","网络接口");
+    const box=el("div","metricOverview"),nic=select([]);
     const traffic=el("div","metricGrid"),summary=el("div","metricGrid"),mounts=el("div","metricMounts");
     box.append(summary,el("div","bar",el("b","fill","网络流量"),nic),traffic,el("b","","挂载点 · 可用 / 容量"),mounts);
     const render=()=>{
@@ -171,24 +238,18 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
         return el("div","metricCard",el("div","bar",el("span","fill",label),el("b","",value)),
           chart(m.history,key,network?nic.value:"",!network&&key!=="elapsed"),el("div","metricStamp",detail));
       }
-      const capacity=(used,total)=>total>0?formatSize(used)+" / "+formatSize(total):"—";
       summary.replaceChildren(card("CPU",percent(h.cpu),h.cpu==null?"等待下一次采样":"全部逻辑核心","cpu"),
         card("内存",percent(h.memory),capacity(s.memoryBytes-s.availableBytes,s.memoryBytes),"memory"),
         card("交换",percent(h.swap),s.swapTotal===0?"未启用":capacity(s.swapTotal-s.swapFree,s.swapTotal),"swap"),
         card("根目录 /",percent(h.disk),capacity(s.diskUsed,s.diskBytes),"disk"));
-      const names=["",...(s.interfaces||[]).map(n=>n.name)];
-      if(names.length!==nic.length||names.some((name,i)=>nic.options[i]?.value!==name)){
-        const old=nic.value;
-        nic.replaceChildren(...names.map(name=>new Option(name||"全部网卡",name)));
-        nic.value=names.includes(old)?old:"";
-      }
+      updateNic(nic,s,nic.value);
       const counters=nic.value?s.interfaces.find(n=>n.name===nic.value):s;
       const r=nic.value?h.nics.get(nic.value):h;
-      traffic.replaceChildren(card("↓ 下载",speed(r?.down),"累计 "+formatSize(counters.received),"down",true),
-        card("↑ 上传",speed(r?.up),"累计 "+formatSize(counters.sent),"up",true),
+      const cumulative=tr("累计 ","Total ","累計 ");
+      traffic.replaceChildren(card("↓ 下载",speed(r?.down),cumulative+formatSize(counters.received),"down",true),
+        card("↑ 上传",speed(r?.up),cumulative+formatSize(counters.sent),"up",true),
         card("采样耗时",h.elapsed+" ms","含执行及传输时间","elapsed"));
-      const disks=s.mounts?.length?s.mounts:[{name:"/",capacity:s.diskBytes,free:s.diskBytes-s.diskUsed}];
-      mounts.replaceChildren(...disks.map(d=>el("div","metricMount",title("挂载点",d.name),
+      mounts.replaceChildren(...disks(s).map(d=>el("div","metricMount",title(tr("挂载点","Mount","掛載點"),d.name),
         gauge("已用",pct(d.capacity-d.free,d.capacity),"#bfdbef"),capacity(d.free,d.capacity))));
     };
     nic.onchange=render;
@@ -201,7 +262,7 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
     filter.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
     const columns=processes?[["id","PID"],["name","进程名称"],["cpu","CPU"],["memory","内存"],["residentBytes","常驻内存"],["startTime","启动时间"],["","操作"]]:
       [["name","会话"],["cpu","CPU"],["memory","内存"],["swap","交换"],["disk","磁盘 /"],["down","↓ 下载"],["up","↑ 上传"],["status","采样状态"],["","操作"]];
-    let key=processes?"cpu":null,direction=-1;
+    let key=processes?"cpu":null,direction=-1,selected=focus;
     const header=el("tr"),body=el("tbody"),count=el("span","hint"),empty=paragraph("");
     const sessionRows=new Map();
     const table=el("table",processes?"metricProcesses":"metricSessions",el("thead","",header),body);
@@ -220,7 +281,8 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
     const cell=value=>hint(el("td","",value),value);
     function session(t,i){
       const h=latest(t),error=warning(t);
-      const status=!enabled(t)?"监控已关闭":error?"采样失败":h?clock(h.stamp):"正在采样…";
+      const status=!enabled(t)?tr("监控已关闭","Disabled","監控已關閉"):error?tr("采样失败","Failed","取樣失敗"):
+        h?clock(h.stamp):!panel.auto.checked&&!state(t).reading?uiText("已暂停"):uiText("正在采样…");
       return {t,i,name:t.server.name,host:endpoint(t.server),...(!error&&h),status,error};
     }
     function sessionRow(r){
@@ -242,13 +304,22 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
       });
       row.cells[7].className=r.error&&enabled(t)?"inlineError":"";
       row.cells[7].title=r.error||r.status;
+      row.cells[0].firstElementChild.disabled=row.cells[8].firstElementChild.disabled=!enabled(t);
       return row;
     }
     function processRow(r){
       const stop=btn(uiText("结束进程"),()=>panel.finish({target:t,process:r}),"plain");
       stop.disabled=r.id<=1||!r.startTime||!enabled(t)||!!state(t).error;
-      return el("tr",focus?"selected":"",cell(r.id),cell(r.name),cell(percent(r.cpu)),cell(percent(r.memory)),
+      const chosen=selected&&selected.id===r.id&&selected.startTime===r.startTime;
+      const row=el("tr",chosen?"selected":"",cell(r.id),cell(r.name),cell(percent(r.cpu)),cell(percent(r.memory)),
         cell(formatSize(r.residentBytes)),cell(r.startTime),el("td","",stop));
+      row.onclick=e=>{
+        if(e.target.closest("button"))return;
+        selected={id:r.id,startTime:r.startTime};
+        body.querySelector(".selected")?.classList.remove("selected");
+        row.classList.add("selected");
+      };
+      return row;
     }
     function render(){
       const query=filter.value.trim().toLowerCase(),all=processes?t.snapshot?.processes||[]:online().map(session);
@@ -314,13 +385,22 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
       const error=t&&warning(t);
       go.disabled=!live(t);probe.disabled=!enabled(t)||!!t?.testingSpeed;
       updateRefresh();
-      issue.textContent=error?(error+(enabled(t)&&p.auto.checked?" 将自动重试。":"")):"";
-      const ago=h&&s?" · "+(error?"上次采样 ":"")+clock(h.stamp):"";
-      summary.textContent=t?t.server.name+" · "+endpoint(t.server)+ago+(h&&s?
-        "　运行 "+uptime(s.uptime)+"　负载 (1 / 5 / 15 分钟) "+load(s)+(processes?"":"　最近 "+state(t).history.length+" 次采样"):
-        error?"":p.auto.checked?"　正在读取系统信息…":"　已暂停自动刷新。"):
-        "仅采样已开启 Exec Channel 的连接。"+(p.auto.checked?"每 5 秒自动刷新":"已暂停自动刷新")+"，关闭总览后只更新当前会话。";
-      if(t?.monitorNote)summary.textContent+="　"+t.monitorNote;
+      issue.textContent=error?(error+(enabled(t)&&p.auto.checked?tr(" 将自动重试。"," Retrying automatically."," 將自動重試。"):"")):"";
+      const paused=tr("已暂停自动刷新","Auto-refresh paused","已暫停自動重新整理");
+      if(t){
+        let text=t.server.name+" · "+endpoint(t.server);
+        if(h&&s){
+          const total=state(t).history.length;
+          text+=" · "+(error?sampled():"")+clock(h.stamp)+"　"+running()+uptime(s.uptime);
+          text+="　"+loadLabel()+tr(" (1 / 5 / 15 分钟) "," (1 / 5 / 15 min) "," (1 / 5 / 15 分鐘) ")+load(s);
+          if(!processes)text+="　"+tr("最近 "+total+" 次采样",total+" samples","最近 "+total+" 次取樣");
+        }else if(!error)text+="　"+(p.auto.checked?reading():paused);
+        summary.textContent=text+(t.monitorNote?"　"+t.monitorNote:"");
+      }else{
+        summary.textContent=tr("仅采样已开启 Exec Channel 的连接。","Only sessions with Exec Channel enabled are sampled. ","僅取樣已開啟 Exec Channel 的連線。")+
+          (p.auto.checked?tr("每 3 秒自动刷新","Auto-refresh every 3 seconds","每 3 秒自動重新整理"):paused)+
+          tr("，关闭总览后只更新当前会话。",". After closing, only the active session updates.","，關閉總覽後只更新目前連線。");
+      }
       page.box.hidden=!!t&&(!enabled(t)||!s||!h);
       if(!page.box.hidden)page.render();
     };
