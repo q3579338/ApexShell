@@ -1,0 +1,30 @@
+<UserControl x:ClassModifier="internal" x:Class="SshWorkbench.Desktop.CommandReview"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Background="{StaticResource WindowBrush}" KeyboardNavigation.TabNavigation="Cycle"
+  PreviewKeyDown="ReviewKeyDown">
+    <DockPanel Margin="10,5">
+      <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+        <TextBlock x:Name="Heading" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"/>
+        <CheckBox x:Name="CompareOutput" VerticalAlignment="Center" Margin="0,0,16,0"/>
+        <CheckBox x:Name="OtherWindows" VerticalAlignment="Center" Checked="ScopeChanged" Unchecked="ScopeChanged"/>
+      </WrapPanel>
+      <DockPanel DockPanel.Dock="Bottom" Margin="0,5,0,0" HorizontalAlignment="Center">
+        <Button x:Name="Confirm" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" MinWidth="90" PreviewMouseLeftButtonDown="PreventDoubleClick" Click="ConfirmClicked"/>
+        <Button x:Name="Cancel" DockPanel.Dock="Right" MinWidth="74" Margin="0,0,8,0" Click="CancelClicked"/>
+        <TextBlock x:Name="Ending" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </DockPanel>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="5*"/>
+          <ColumnDefinition Width="8"/>
+          <ColumnDefinition Width="6*"/>
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="Recipients" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+        <TextBox x:Name="Command" Grid.Column="2" IsReadOnly="True" AcceptsReturn="True"
+                 FontFamily="Consolas, Microsoft YaHei UI" VerticalContentAlignment="Top"
+                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+      </Grid>
+    </DockPanel>
+</UserControl>

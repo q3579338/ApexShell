@@ -1,0 +1,264 @@
+<UserControl x:Class="SshWorkbench.Desktop.ResourceSidebar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:SshWorkbench.Desktop"
+             xmlns:local="clr-namespace:SshWorkbench.Desktop"
+             Background="White" TextOptions.TextRenderingMode="ClearType" Foreground="{StaticResource WorkspaceTextBrush}" FontSize="12.5">
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="InactiveLamp" Color="#969696"/>
+    <SolidColorBrush x:Key="CpuFill" Color="#ADDCAD"/>
+    <SolidColorBrush x:Key="MemoryFill" Color="#FDD2AE"/>
+    <SolidColorBrush x:Key="MeterText" Color="#646464"/>
+    <SolidColorBrush x:Key="DelayText" Color="#145082"/>
+    <SolidColorBrush x:Key="FooterText" Color="#5A6478"/>
+    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="MetricLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+      <Setter Property="Padding" Value="0,0,6,0"/>
+    </Style>
+    <Style x:Key="Capacity" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    </Style>
+    <Style x:Key="UploadRate" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#96320A"/>
+      <Style.Triggers>
+        <Trigger Property="Text" Value="↑ —"><Setter Property="Foreground" Value="{StaticResource WorkspaceHintBrush}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="DownloadRate" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#145A14"/>
+      <Style.Triggers>
+        <Trigger Property="Text" Value="↓ —"><Setter Property="Foreground" Value="{StaticResource WorkspaceHintBrush}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SidebarAction" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+      <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{StaticResource WorkspaceHoverBrush}"/>
+          <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Meter" TargetType="ProgressBar">
+      <Setter Property="Maximum" Value="100"/>
+      <Setter Property="Background" Value="#FBFBFB"/>
+      <Setter Property="BorderBrush" Value="#E9BE9A"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid x:Name="PART_Track" Height="16" VerticalAlignment="Center" SnapsToDevicePixels="True">
+              <Border Background="{TemplateBinding Background}" BorderBrush="#D3D3D3" BorderThickness="1"/>
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}"
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1,1,0,1"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Column" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="#5A96D2"/>
+      <Setter Property="BorderBrush" Value="{Binding Background, RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                Margin="{TemplateBinding Padding}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="Opacity" Value=".88"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Frame" Property="Opacity" Value=".75"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SortedColumn" TargetType="Button" BasedOn="{StaticResource Column}">
+      <Setter Property="Background" Value="#C86450"/>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition MinHeight="22" MaxHeight="55"/>
+      <RowDefinition Height="24"/>
+      <RowDefinition MinHeight="22" MaxHeight="55"/>
+      <RowDefinition MinHeight="72"/>
+      <RowDefinition Height="24"/>
+    </Grid.RowDefinitions>
+
+    <StackPanel>
+      <Border Height="38" Background="White" BorderBrush="White"
+              BorderThickness="0,0,0,1" Padding="9,0" ToolTip="{loc:Tr Text='当前 SSH 会话状态'}">
+        <StackPanel Orientation="Horizontal">
+          <Path Style="{StaticResource LineIcon}" Data="{StaticResource HostsIcon}" Stroke="{StaticResource WorkspaceTextBrush}" Margin="0,0,7,0"/>
+          <TextBlock Text="{loc:Tr Text='连接状态'}" FontSize="13" Foreground="{StaticResource WorkspaceTextBrush}"/>
+          <Ellipse x:Name="Lamp" Width="8" Height="8" Fill="{StaticResource InactiveLamp}" Margin="8,0,0,0"/>
+        </StackPanel>
+      </Border>
+      <DockPanel Height="27" Margin="9,0,6,0">
+        <Button DockPanel.Dock="Right" x:Name="CopyAddress" Content="{loc:Tr Text='复制'}" IsEnabled="False"
+                Style="{StaticResource SidebarAction}" Foreground="#969696" Padding="3,0" Click="CopyClicked"/>
+        <TextBlock Text="IP" Style="{StaticResource MetricLabel}"/>
+        <TextBlock x:Name="Address" Text="—" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+      <Button x:Name="More" IsEnabled="False" Content="{loc:Tr Text='系统信息'}" Click="DetailsClicked"
+              Height="24" MinHeight="24" Margin="9,0,9,4" Padding="2,0">
+        <Button.Style>
+          <Style TargetType="Button" BasedOn="{StaticResource SidebarAction}">
+            <Setter Property="Background" Value="#F0FAFF"/>
+            <Setter Property="BorderBrush" Value="#C8C8C8"/>
+          </Style>
+        </Button.Style>
+      </Button>
+      <Grid Margin="9,0,9,5">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="35"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="20"/><RowDefinition Height="20"/>
+          <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
+        </Grid.RowDefinitions>
+        <TextBlock Style="{StaticResource MetricLabel}" Text="{loc:Tr Text='运行 '}"/>
+        <TextBlock x:Name="Uptime" Grid.Column="1" Text="—"/>
+        <TextBlock Grid.Row="1" Style="{StaticResource MetricLabel}" Text="{loc:Tr Text='负载 '}"/>
+        <TextBlock x:Name="Load" Grid.Row="1" Grid.Column="1" Text="—" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <TextBlock Grid.Row="2" Style="{StaticResource MetricLabel}" Text="CPU"/>
+        <Grid Grid.Row="2" Grid.Column="1" Height="18" TextElement.Foreground="{StaticResource MeterText}">
+          <ProgressBar x:Name="CpuBar" Style="{StaticResource Meter}" Foreground="{StaticResource CpuFill}" BorderBrush="#94C394"/>
+          <TextBlock x:Name="Cpu" Text="—" Margin="5,0"/>
+        </Grid>
+        <TextBlock x:Name="RamLabel" Grid.Row="3" Style="{StaticResource MetricLabel}" Text="{loc:Tr Text='内存'}"/>
+        <Grid Grid.Row="3" Grid.Column="1" Height="18" TextElement.Foreground="{StaticResource MeterText}">
+          <ProgressBar x:Name="RamBar" Style="{StaticResource Meter}" Foreground="{StaticResource MemoryFill}"/>
+          <DockPanel Margin="5,0">
+            <TextBlock x:Name="Ram" Text="—" Margin="0,0,3,0"/>
+            <TextBlock x:Name="RamSize" Style="{StaticResource Capacity}"/>
+          </DockPanel>
+        </Grid>
+        <TextBlock Grid.Row="4" Style="{StaticResource MetricLabel}" Text="{loc:Tr Text='交换'}"/>
+        <Grid Grid.Row="4" Grid.Column="1" Height="18" TextElement.Foreground="{StaticResource MeterText}">
+          <ProgressBar x:Name="SwapBar" Style="{StaticResource Meter}" Foreground="{StaticResource MemoryFill}"/>
+          <DockPanel Margin="5,0">
+            <TextBlock x:Name="Swap" Text="—" Margin="0,0,3,0"/>
+            <TextBlock x:Name="SwapSize" Style="{StaticResource Capacity}"/>
+          </DockPanel>
+        </Grid>
+      </Grid>
+
+      <Border BorderBrush="#C2C2C2" BorderThickness="0,1" TextElement.FontSize="12">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" Height="24">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="55"/><ColumnDefinition Width="43"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Button Style="{StaticResource Column}" x:Name="MemorySort" Content="{loc:Tr Text='内存'}" Click="SortClicked"/>
+            <Button Style="{StaticResource SortedColumn}" x:Name="CpuSort" Grid.Column="1" Content="CPU" Click="SortClicked"/>
+            <Button Style="{StaticResource Column}" Grid.Column="2" x:Name="ProcessButton" Content="{loc:Tr Text='命令'}"
+                    HorizontalContentAlignment="Left" Padding="6,0,0,0" ToolTip="{loc:Tr Text='打开进程列表'}" Click="ProcessesClicked"/>
+          </Grid>
+          <Grid MinHeight="80">
+            <ItemsControl x:Name="TaskList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid x:Name="Row" Height="20" Background="#F5FDFF" TextElement.Foreground="#323232" Tag="{Binding Process}" MouseLeftButtonUp="TaskListClicked"
+                        Cursor="Hand" ToolTip="{loc:Tr Text='查看进程明细'}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="55"/><ColumnDefinition Width="43"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Rectangle x:Name="MemoryUsage" Width="{Binding MemoryWidth}" Fill="#FAD3B0" Height="16" HorizontalAlignment="Right"/>
+                    <TextBlock Text="{Binding Memory}" HorizontalAlignment="Right" Margin="0,0,4,0"/>
+                    <Rectangle x:Name="CpuUsage" Grid.Column="1" Width="{Binding CpuWidth}" Fill="#A9DDAF" Height="16" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Cpu}" HorizontalAlignment="Right" Margin="0,0,4,0"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Name}" Margin="6,0,5,0" ToolTip="{Binding Name}"/>
+                  </Grid>
+                  <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Alternate}" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="#E6F5FA"/>
+                      <Setter TargetName="MemoryUsage" Property="Fill" Value="#F3CFAE"/>
+                      <Setter TargetName="CpuUsage" Property="Fill" Value="#A0D8AC"/>
+                    </DataTrigger>
+                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource WorkspaceHoverBrush}"/></Trigger>
+                  </DataTemplate.Triggers>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="Hint" HorizontalAlignment="Center" Foreground="{StaticResource WorkspaceHintBrush}" Text="{loc:Tr Text='等待连接'}"/>
+          </Grid>
+        </DockPanel>
+      </Border>
+      <DockPanel Height="25" Margin="9,0,6,0">
+        <TextBlock x:Name="Up" Text="↑ —" Style="{StaticResource UploadRate}" Margin="0,0,9,0" ToolTip="{loc:Tr Text='每秒发送字节数'}"/>
+        <TextBlock x:Name="Down" Text="↓ —" Style="{StaticResource DownloadRate}" ToolTip="{loc:Tr Text='每秒接收字节数'}"/>
+        <Button x:Name="Nic" HorizontalAlignment="Right" Content="{loc:Tr Text='总计  ▾'}" Style="{StaticResource SidebarAction}"
+                MinHeight="20" Padding="3,0" Click="ChooseNic" ToolTip="{loc:Tr Text='切换网卡'}">
+          <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}"/></DataTemplate></Button.ContentTemplate>
+        </Button>
+      </DockPanel>
+    </StackPanel>
+
+    <local:SampleChart Grid.Row="1" x:Name="Traffic" Margin="7,0,9,0" ClipToBounds="True"/>
+    <DockPanel Grid.Row="2" Margin="9,0" ToolTip="{loc:Tr Text='本机发出 SSH 监控请求至收到完整结果的耗时，包含远程采样时间'}">
+      <TextBlock Text="{loc:Tr Text='本机'}" Foreground="{StaticResource DelayText}" DockPanel.Dock="Right"/>
+      <Path Style="{StaticResource LineIcon}" Data="M1 12 H6 L10 3 14 21 18 12 H23" Width="13" Height="13"
+            Stroke="{StaticResource DelayText}" Margin="0,0,5,0"/>
+      <TextBlock x:Name="Delay" Text="— ms" Foreground="{StaticResource DelayText}"/>
+    </DockPanel>
+    <local:SampleChart Grid.Row="3" x:Name="Latency" Margin="7,0,9,0" ClipToBounds="True"/>
+
+    <DockPanel Grid.Row="4" Margin="0,6,0,0" TextElement.FontSize="12">
+      <Border DockPanel.Dock="Top" Height="24" Background="White" BorderBrush="#DCDCDC"
+              BorderThickness="0,1" TextElement.FontWeight="Normal" TextElement.Foreground="{StaticResource WorkspaceTextBrush}">
+        <DockPanel>
+          <TextBlock Text="{loc:Tr Text='可用/大小'}" DockPanel.Dock="Right" HorizontalAlignment="Right" Margin="0,0,9,0"/>
+          <TextBlock Text="{loc:Tr Text='路径'}" Margin="9,0,0,0"/>
+        </DockPanel>
+      </Border>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" BorderThickness="0">
+        <ItemsControl x:Name="Mounts">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel x:Name="Row" Background="White" Height="20">
+                <Grid DockPanel.Dock="Right" Width="95" Margin="0,0,5,0">
+                  <Rectangle x:Name="DiskUsage" Fill="#CBE4DE" Height="16" Width="{Binding Used}" HorizontalAlignment="Right"/>
+                  <TextBlock Text="{Binding Space}" Style="{StaticResource Capacity}" Margin="0,0,4,0"/>
+                </Grid>
+                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Margin="9,0,3,0"/>
+              </DockPanel>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Alternate}" Value="True">
+                  <Setter TargetName="Row" Property="Background" Value="#F9F9F9"/>
+                  <Setter TargetName="DiskUsage" Property="Fill" Value="#C7DFD9"/>
+                </DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+    <Border Grid.Row="5" Background="White" BorderBrush="#DCDCDC"
+            BorderThickness="0,1,0,0" Padding="9,0" ToolTip="{loc:Tr Text='配置和命令仅保存在本机'}">
+      <StackPanel Orientation="Horizontal">
+        <Path Style="{StaticResource LineIcon}" Data="{StaticResource DesktopIcon}" Stroke="{StaticResource FooterText}" Width="12" Height="12" Margin="0,0,5,0"/>
+        <TextBlock Text="{loc:Tr Text='本机'}" FontSize="12" Foreground="{StaticResource FooterText}"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

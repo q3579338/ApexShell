@@ -1,0 +1,74 @@
+<Window x:Class="SshWorkbench.Desktop.SshKeyWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:loc="clr-namespace:SshWorkbench.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="540" Height="360" MinWidth="350" MinHeight="240" Title="{loc:Tr Text='密钥管理器'}"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="White"
+        Foreground="{StaticResource WorkspaceTextBrush}" FontWeight="Normal">
+  <Window.Resources>
+    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+    </Style>
+  </Window.Resources>
+  <Border Padding="12" Background="White">
+  <Grid x:Name="Panel">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <WrapPanel x:Name="Toolbar" Orientation="Horizontal" Margin="0,0,0,10">
+      <Button x:Name="Import" Content="{loc:Tr Text='导入'}" Click="OpenImportMenu" MinWidth="76">
+        <Button.ContentTemplate>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="{Binding}"/>
+              <TextBlock Text="▾" Margin="6,0,0,0"/>
+            </StackPanel>
+          </DataTemplate>
+        </Button.ContentTemplate>
+        <Button.ContextMenu>
+          <ContextMenu Placement="Bottom" Style="{StaticResource ClassicPopup}" BorderBrush="{StaticResource ControlBorderBrush}">
+            <MenuItem x:Name="ImportFile" Header="{loc:Tr Text='导入文件…'}" Click="ImportClicked"
+                      Style="{StaticResource ClassicMenuAction}" Foreground="#465F77"/>
+            <MenuItem x:Name="ImportFolder" Header="{loc:Tr Text='从 FinalShell 导入…'}" Click="ImportFolderClicked"
+                      Style="{StaticResource ClassicMenuAction}" Foreground="#465F77"/>
+          </ContextMenu>
+        </Button.ContextMenu>
+      </Button>
+      <Button x:Name="Edit" Content="{loc:Tr Text='编辑'}" Click="EditClicked" Margin="6,0,0,0" MinWidth="58" IsEnabled="False"/>
+      <Button x:Name="Remove" Content="{loc:Tr Text='删除'}" Click="DeleteClicked" Margin="6,0,0,0" MinWidth="58" IsEnabled="False"/>
+    </WrapPanel>
+    <Grid Grid.Row="1">
+      <DataGrid x:Name="KeyGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                HeadersVisibility="Column" SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0"
+                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource LineBrush}"
+                BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1"
+                RowHeight="28" Foreground="{StaticResource WorkspaceTextBrush}" Background="White"
+                SelectionChanged="SelectionChanged" MouseDoubleClick="RowDoubleClick" AutomationProperties.Name="{loc:Tr Text='SSH 私钥'}">
+        <DataGrid.ColumnHeaderStyle>
+          <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="{StaticResource WorkspaceMutedBrush}"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+            <Setter Property="Height" Value="29"/>
+          </Style>
+        </DataGrid.ColumnHeaderStyle>
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="{loc:Tr Text='名称'}" Binding="{Binding Name}" Width="*" MinWidth="105"/>
+          <DataGridTextColumn Header="{loc:Tr Text='类型'}" Binding="{Binding Type}" Width="95"/>
+          <DataGridTextColumn Header="{loc:Tr Text='长度'}" Binding="{Binding Bits}" Width="80"/>
+        </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock x:Name="Empty" Text="{loc:Tr Text='点击「导入」添加 SSH 私钥。'}" Foreground="{StaticResource WorkspaceMutedBrush}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,29,12,0" TextAlignment="Center"
+                 TextWrapping="Wrap" IsHitTestVisible="False"/>
+    </Grid>
+    <DockPanel Grid.Row="2" Margin="0,8,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="Accept" Content="{loc:Tr Text='确定'}" Style="{StaticResource PrimaryButton}" FontWeight="Normal"
+                MinWidth="78" Margin="0,0,8,0" IsDefault="True" Click="AcceptClicked"/>
+        <Button x:Name="Dismiss" Content="{loc:Tr Text='关闭'}" MinWidth="78" IsCancel="True"/>
+      </StackPanel>
+      <ScrollViewer MaxHeight="86" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock x:Name="Feedback" Foreground="{StaticResource WorkspaceTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0"/>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+  </Border>
+</Window>

@@ -1,0 +1,10 @@
+{
+  "快捷命令参数": "Quick command parameters",
+  "命令内容    用 {0} 或 {1} 设置参数，发送前可修改并预览。": "Command    Use {0} or {1} for parameters. Edit and preview their values before sending.",
+  "参数会原样插入命令。请核对引号、空格和特殊字符。": "Values are inserted as entered. Check quotation marks, spaces and special characters.",
+  "命令预览": "Command preview",
+  "核对发送目标": "Review recipients",
+  "请填写全部参数。": "Enter a value for each parameter.",
+  "参数须为单行，不能包含控制字符。": "Use a single line without control characters.",
+  "替换后的命令过长，请缩短参数。": "The command is too long. Shorten the parameter values."
+}

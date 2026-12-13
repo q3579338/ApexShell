@@ -1,0 +1,164 @@
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using SshWorkbench.Core;
+
+namespace SshWorkbench.Desktop;
+
+internal static partial class Dialogs
+{
+    internal sealed record NetworkChoice(RouteSettings? Route, PortMapping[]? Rules);
+    private sealed class DuplicateListenerException() : ArgumentException(Ui.T("同一侧有重复的监听端口。"));
+
+    internal static NetworkChoice? EditNetwork(Window owner, NetworkChoice choice, IReadOnlyList<ServerProfile> hosts,
+        PortableVault? vault = null, string? acceleration = null, string? target = null, bool forceRelay = true)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
+        var dialog = Create(owner, acceleration ?? Ui.T("网络与端口转发"), panel, 520);
+        if (target != null) panel.Children.Add(Hint(Ui.F($"目标  {target}    ·    更改只对新连接生效，现有会话仍用原线路。"), "SecondaryBrush"));
+        var fields = BuildNetwork(dialog, panel, panel, choice, hosts, vault, acceleration != null && forceRelay);
+        var error = Hint("", "DangerBrush");
+        panel.Children.Add(error);
+        NetworkChoice? result = null;
+        AddButtons(dialog, panel, Ui.T("应用"), () =>
+        {
+            try { result = fields.Read(); dialog.DialogResult = true; }
+            catch (Exception exception) when (exception is ArgumentException or CryptographicException) { error.Text = exception.Message; }
+        });
+        try { return dialog.ShowDialog() == true ? result : null; }
+        finally { fields.Link.Clear(); }
+    }
+
+    private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read);
+
+    private static NetworkFields BuildNetwork(Window dialog, StackPanel panel, StackPanel tunnels, NetworkChoice choice,
+        IReadOnlyList<ServerProfile> hosts, PortableVault? vault, bool forceRelay = false)
+    {
+        var mode = new ComboBox
+        {
+            ItemsSource = new[] { Ui.T("直连"), "HTTP CONNECT", "SOCKS4", "SOCKS5", Ui.T("SSH 跳板机"), "VLESS", Ui.T("双边 TCP 加速（自建中继）") },
+            SelectedIndex = (int)(forceRelay ? RouteKind.TcpRelay : choice.Route?.Kind ?? RouteKind.Direct)
+        };
+        AddField(panel, Ui.T("连接方式"), mode);
+        var proxy = new StackPanel();
+        var host = AddText(proxy, Ui.T("代理地址"), choice.Route?.Host);
+        var port = AddText(proxy, Ui.T("代理端口"), choice.Route is { Port: > 0 } route ? route.Port.ToString() : "1080");
+        var user = AddText(proxy, Ui.T("代理用户名（可留空）"), choice.Route?.User);
+        panel.Children.Add(proxy);
+        var relay = new StackPanel();
+        var priorRelay = choice.Route?.Kind == RouteKind.TcpRelay ? choice.Route : null;
+        var ingress = AddText(relay, Ui.T("自建中继入口地址"), priorRelay?.Host);
+        var ingressPort = AddText(relay, Ui.T("中继监听端口"), priorRelay?.Port.ToString());
+        relay.Children.Add(Hint(Ui.T("请先配置中继，将 TCP 流量转发到目标 SSH 端口。SSH 和 SFTP 共用中继，并校验目标主机指纹。ApexShell 不会自动安装服务或改用直连。速度取决于线路。"), "SecondaryBrush"));
+        panel.Children.Add(relay);
+        var jumpBox = new StackPanel();
+        var jump = new ComboBox
+        {
+            ItemsSource = hosts.Select(x => new GroupChoice(x.Id, $"{x.Name}   ·   {x.Username}@{x.Endpoint}")).ToArray(),
+            DisplayMemberPath = nameof(GroupChoice.Label), SelectedValuePath = nameof(GroupChoice.Id), SelectedValue = choice.Route?.JumpId
+        };
+        AddField(jumpBox, Ui.T("已保存的直连 SSH 主机"), jump);
+        if (hosts.Count == 0) jumpBox.Children.Add(Hint(Ui.T("请先保存一条可直接登录的 SSH 连接。"), "WarningBrush"));
+        panel.Children.Add(jumpBox);
+        var nodeBox = new StackPanel();
+        var nodeLink = new PasswordBox { MaxLength = 16384 };
+        AddField(nodeBox, Ui.T("VLESS 分享链接"), nodeLink);
+        nodeBox.Children.Add(Hint(choice.Route?.Kind == RouteKind.Vless
+            ? Ui.F($"已保存 {choice.Route.Host}:{choice.Route.Port}。留空继续使用，粘贴新链接可替换。")
+            : Ui.T("粘贴 vless:// 链接并保存，SSH 和 SFTP 将共用这条线路。"), "SecondaryBrush"));
+        panel.Children.Add(nodeBox);
+        void Update()
+        {
+            relay.Visibility = mode.SelectedIndex == (int)RouteKind.TcpRelay ? Visibility.Visible : Visibility.Collapsed;
+            proxy.Visibility = mode.SelectedIndex is >= 1 and <= 3 ? Visibility.Visible : Visibility.Collapsed;
+            jumpBox.Visibility = mode.SelectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+            nodeBox.Visibility = mode.SelectedIndex == (int)RouteKind.Vless ? Visibility.Visible : Visibility.Collapsed;
+        }
+        mode.SelectionChanged += (_, _) => Update();
+        Update();
+        var rules = new ObservableCollection<PortMapping>(choice.Rules ?? []);
+        var list = new ListBox { ItemsSource = rules, Height = panel == tunnels ? 96 : 215, Padding = new Thickness(4), BorderBrush = (System.Windows.Media.Brush)dialog.FindResource("ControlBorderBrush") };
+        AddField(tunnels, Ui.T("端口转发 · 随 SSH 会话启停"), list);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        var add = new Button { Content = Ui.T("添加规则") };
+        var remove = new Button { Content = Ui.T("移除选中规则"), Margin = new Thickness(8, 0, 0, 0) };
+        add.Click += (_, _) =>
+        {
+            if (AskMapping(dialog) is { } rule && !rules.Contains(rule)) rules.Add(rule);
+        };
+        remove.Click += (_, _) => { if (list.SelectedItem is PortMapping rule) rules.Remove(rule); };
+        row.Children.Add(add);
+        row.Children.Add(remove);
+        tunnels.Children.Add(row);
+        NetworkChoice Read()
+        {
+            RouteSettings? route = null;
+            var kind = (RouteKind)mode.SelectedIndex;
+            if (kind == RouteKind.Jump)
+            {
+                if (jump.SelectedValue is not Guid id) throw new ArgumentException(Ui.T("请选择跳板机。"));
+                route = new RouteSettings(kind, JumpId: id);
+            }
+            else if (kind == RouteKind.Vless)
+            {
+                route = nodeLink.Password.Length == 0 && choice.Route?.Kind == RouteKind.Vless
+                    ? choice.Route : VlessNode.Parse(nodeLink.Password).Protect(vault);
+            }
+            else if (kind == RouteKind.TcpRelay)
+            {
+                if (!int.TryParse(ingressPort.Text, out int relayPort) || relayPort is < 1 or > 65535)
+                    throw new ArgumentException(Ui.T("中继端口须在 1 到 65535 之间。"));
+                route = new RouteSettings(kind, ServerProfile.NormalizeHost(ingress.Text), relayPort);
+            }
+            else if (kind != RouteKind.Direct)
+            {
+                if (!int.TryParse(port.Text, out int number) || number is < 1 or > 65535)
+                    throw new ArgumentException(Ui.T("代理端口须在 1 到 65535 之间。"));
+                route = new RouteSettings(kind, ServerProfile.NormalizeHost(host.Text), number, user.Text.Trim());
+            }
+            if (rules.GroupBy(x => (x.Port, x.Remote)).Any(x => x.Count() > 1)) throw new DuplicateListenerException();
+            return new NetworkChoice(route, rules.Count == 0 ? null : rules.ToArray());
+        }
+        return new(mode, nodeLink, Read);
+    }
+
+    private static PortMapping? AskMapping(Window owner)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
+        var dialog = Create(owner, Ui.T("添加转发规则"), panel, 450);
+        var direction = new ComboBox { ItemsSource = new[] { Ui.T("本地监听 → 远端目标"), Ui.T("远端监听 → 本地目标") }, SelectedIndex = 0 };
+        AddField(panel, Ui.T("方向"), direction);
+        var port = AddText(panel, Ui.T("监听端口（回环地址）"), "");
+        var host = AddText(panel, Ui.T("目标地址"), "127.0.0.1");
+        var target = AddText(panel, Ui.T("目标端口"), "");
+        var error = Hint("", "DangerBrush");
+        panel.Children.Add(error);
+        PortMapping? result = null;
+        AddButtons(dialog, panel, Ui.T("添加"), () =>
+        {
+            try
+            {
+                if (!int.TryParse(port.Text, out int sourcePort) || !int.TryParse(target.Text, out int targetPort))
+                    throw new ArgumentException(Ui.T("请填写监听和目标端口。"));
+                var rule = new PortMapping(direction.SelectedIndex == 1, sourcePort, ServerProfile.NormalizeHost(host.Text), targetPort);
+                rule.Validate();
+                result = rule;
+                dialog.DialogResult = true;
+            }
+            catch (ArgumentException exception) { error.Text = exception.Message; }
+        });
+        return dialog.ShowDialog() == true ? result : null;
+    }
+
+    public static string? AskProxyPassword(Window owner, RouteSettings settings)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
+        var dialog = Create(owner, Ui.T("代理认证"), panel, 425);
+        var password = new PasswordBox();
+        AddField(panel, Ui.F($"{settings.User}@{settings.Host} 的代理密码"), password);
+        string? result = null;
+        AddButtons(dialog, panel, Ui.T("继续"), () => { result = password.Password; password.Clear(); dialog.DialogResult = true; });
+        return dialog.ShowDialog() == true ? result : null;
+    }
+}

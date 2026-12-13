@@ -1,0 +1,38 @@
+<Window x:Class="SshWorkbench.Desktop.CommandParameters" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="clr-namespace:SshWorkbench.Desktop"
+    Title="{loc:Tr Text='快捷命令参数'}" Width="580" MinWidth="400" MinHeight="320"
+    Background="{StaticResource WindowBrush}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Border Padding="18,14,18,15" Background="{StaticResource WindowBrush}"><Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="3*" MinHeight="38"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="2*" MinHeight="42"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="{loc:Tr Text='参数会原样插入命令。请核对引号、空格和特殊字符。'}"
+        TextWrapping="Wrap" Foreground="{StaticResource WorkspaceHintBrush}" Margin="0,0,0,10"/>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="Fields"/>
+    </ScrollViewer>
+    <DockPanel Grid.Row="2" Margin="0,8,0,5">
+      <TextBlock DockPanel.Dock="Right" x:Name="Ending" Foreground="{StaticResource WorkspaceHintBrush}"/>
+      <TextBlock Text="{loc:Tr Text='命令预览'}" FontWeight="SemiBold"/>
+    </DockPanel>
+    <TextBox Grid.Row="3" x:Name="Preview" AutomationProperties.Name="{loc:Tr Text='命令预览'}"
+        IsReadOnly="True" IsUndoEnabled="False" AcceptsReturn="True" VerticalContentAlignment="Top"
+        FontFamily="Consolas, Microsoft YaHei UI" Background="{StaticResource SurfaceBrush}"
+        HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="7,6"/>
+    <DockPanel Grid.Row="4" Margin="0,12,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="Confirm" Style="{StaticResource PrimaryButton}" MinWidth="88" Click="ConfirmClicked"/>
+        <Button x:Name="Cancel" Content="{loc:Tr Text='取消'}" MinWidth="76" Margin="8,0,0,0"
+            IsCancel="True" Click="CancelClicked"/>
+      </StackPanel>
+      <TextBlock x:Name="Error" Margin="0,0,10,0" TextWrapping="Wrap" VerticalAlignment="Center"
+          Foreground="{StaticResource DangerBrush}" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+  </Grid></Border>
+</Window>

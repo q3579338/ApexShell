@@ -1,0 +1,55 @@
+<UserControl x:Class="SshWorkbench.Desktop.MonitorPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:loc="clr-namespace:SshWorkbench.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="White">
+  <Border Background="White" Padding="6,8,6,3">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <UniformGrid x:Name="Summary" Columns="4">
+          <Border Background="{StaticResource SidebarBrush}" BorderBrush="#DADADA" BorderThickness="1" Padding="9,7" Margin="1,0">
+            <StackPanel>
+              <TextBlock Text="{loc:Tr Text='CPU 使用率'}" Style="{StaticResource MutedText}"/>
+              <TextBlock x:Name="Cpu" Text="—" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,4" Foreground="{StaticResource AccentBrush}"/>
+              <TextBlock x:Name="CpuHint" Text="{loc:Tr Text='采样中…'}" Style="{StaticResource MutedText}"/>
+            </StackPanel>
+          </Border>
+          <Border Background="{StaticResource SidebarBrush}" BorderBrush="#DADADA" BorderThickness="1" Padding="9,7" Margin="1,0">
+            <StackPanel>
+              <TextBlock Text="{loc:Tr Text='内存'}" Style="{StaticResource MutedText}"/>
+              <TextBlock x:Name="Memory" Text="—" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,4" Foreground="{StaticResource AccentBrush}"/>
+              <TextBlock x:Name="MemoryHint" Text="{loc:Tr Text='采样中…'}" Style="{StaticResource MutedText}"/>
+            </StackPanel>
+          </Border>
+          <Border Background="{StaticResource SidebarBrush}" BorderBrush="#DADADA" BorderThickness="1" Padding="9,7" Margin="1,0">
+            <StackPanel>
+              <TextBlock Text="{loc:Tr Text='根分区  /'}" Style="{StaticResource MutedText}"/>
+              <TextBlock x:Name="Disk" Text="—" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,4" Foreground="{StaticResource AccentBrush}"/>
+              <TextBlock x:Name="DiskHint" Text="{loc:Tr Text='采样中…'}" Style="{StaticResource MutedText}"/>
+            </StackPanel>
+          </Border>
+          <Border Background="{StaticResource SidebarBrush}" BorderBrush="#DADADA" BorderThickness="1" Padding="9,7" Margin="1,0">
+            <StackPanel>
+              <TextBlock Text="{loc:Tr Text='网络  ↓ 接收  ↑ 发送'}" Style="{StaticResource MutedText}"/>
+              <TextBlock x:Name="Network" Text="—" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,4" Foreground="{StaticResource AccentBrush}"/>
+              <TextBlock x:Name="NetworkHint" Text="{loc:Tr Text='采样中…'}" Style="{StaticResource MutedText}"/>
+            </StackPanel>
+          </Border>
+    </UniformGrid>
+    <DockPanel Grid.Row="1" Margin="3,7,3,7">
+      <Button DockPanel.Dock="Right" Content="{loc:Tr Text='结束进程…'}" Click="TerminateClicked" x:Name="Terminate" IsEnabled="False" Foreground="{StaticResource DangerBrush}" Margin="8,0,0,0"/>
+      <Button DockPanel.Dock="Right" Content="{loc:Tr Text='刷新'}" Click="RefreshClicked" Style="{StaticResource QuietButton}"/>
+      <CheckBox x:Name="AutoRefresh" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0" Content="{loc:Tr Text='每 3 秒刷新'}" IsChecked="True"/>
+      <TextBlock Text="{loc:Tr Text='进程'}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+      <TextBox x:Name="Filter" TextChanged="FilterChanged" ToolTip="{loc:Tr Text='输入进程名称或 PID 筛选'}" AutomationProperties.Name="{loc:Tr Text='筛选进程'}" MaxWidth="256" HorizontalAlignment="Left" Width="210"/>
+    </DockPanel>
+    <DataGrid Grid.Row="2" x:Name="Processes" SelectionChanged="ProcessSelected">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="PID" Binding="{Binding Id}" Width="88" ElementStyle="{StaticResource MonoLabel}"/>
+        <DataGridTextColumn Header="{loc:Tr Text='进程名称'}" Binding="{Binding Name}" Width="*" ElementStyle="{StaticResource GridLabel}"/>
+        <DataGridTextColumn Header="CPU %" Binding="{Binding Cpu,StringFormat=F1}" Width="90" ElementStyle="{StaticResource MonoLabel}"/>
+        <DataGridTextColumn Header="{loc:Tr Text='内存 %'}" Binding="{Binding Memory,StringFormat=F1}" Width="90" ElementStyle="{StaticResource MonoLabel}"/>
+        <DataGridTextColumn Header="{loc:Tr Text='启动时间（服务器）'}" Binding="{Binding StartTime}" Width="224" ElementStyle="{StaticResource MonoLabel}"/>
+      </DataGrid.Columns>
+    </DataGrid>
+    <TextBlock Grid.Row="3" x:Name="Status" Style="{StaticResource MutedText}" Margin="5,9,5,0" TextWrapping="Wrap" Text="{loc:Tr Text='正在读取 Linux 资源信息…'}"/>
+  </Grid>
+  </Border>
+</UserControl>

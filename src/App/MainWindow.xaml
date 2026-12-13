@@ -1,0 +1,734 @@
+<Window x:Class="SshWorkbench.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:SshWorkbench.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SshWorkbench.Desktop"
+        Title="ApexShell" Width="1300" Height="820" MinWidth="785" MinHeight="545"
+        TextOptions.TextRenderingMode="ClearType" Style="{StaticResource {x:Type Window}}" Icon="Assets/workbench.ico"
+        WindowStartupLocation="CenterScreen" Closing="WindowClosing" PreviewKeyDown="WindowKeyDown" SizeChanged="WorkspaceSizeChanged">
+  <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="SidebarColumn" Width="215" MinWidth="175" MaxWidth="420"/>
+        <ColumnDefinition x:Name="SidebarDividerColumn" Width="4"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid x:Name="SidebarHost" Grid.RowSpan="3">
+        <local:ResourceSidebar x:Name="IdleSidebar"/>
+    </Grid>
+    <GridSplitter Grid.RowSpan="3" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeBehavior="PreviousAndNext" ShowsPreview="True" Background="{StaticResource WorkspaceBandBrush}" BorderThickness="0,0,1,0" BorderBrush="{StaticResource WorkspaceRuleBrush}"/>
+    <Border x:Name="TabStrip" Grid.Column="2" Background="{StaticResource WorkspaceBandBrush}" BorderBrush="{StaticResource WorkspaceTabEdgeBrush}" BorderThickness="0,0,0,1"
+            PreviewMouseMove="TabPointerMoved" PreviewMouseLeftButtonUp="TabReleased" LostMouseCapture="TabCaptureLost">
+      <DockPanel Margin="5,3,6,0">
+        <Button x:Name="FolderManager" Style="{StaticResource IconButton}" Width="37" Height="29" Margin="0,0,6,2" Click="OpenManagerClicked" ToolTip="{loc:Tr Text='连接管理器'}" AutomationProperties.Name="{loc:Tr Text='连接管理器'}">
+          <Grid Width="21" Height="18">
+            <Path Data="M1 15V4Q1 2 3 2H8L10 4.5H17Q18.5 4.5 18.5 6V8H4L1 16Z" Fill="Transparent" Stroke="#1883D7" StrokeThickness="1.45" StrokeLineJoin="Round"/>
+            <Path Data="M1 16L4 8H20L17 16Z" Fill="{StaticResource WorkspaceBandBrush}" Stroke="#1883D7" StrokeThickness="1.45" StrokeLineJoin="Round"/>
+          </Grid>
+        </Button>
+        <Button x:Name="MainMenuButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="31" Height="29" Margin="0,0,0,2" Click="ClassicMenuClicked" AutomationProperties.Name="{loc:Tr Text='主菜单'}" ToolTip="{loc:Tr Text='主菜单'}">
+          <Button.ContextMenu><ContextMenu>
+            <MenuItem x:Name="ManagerMenuItem" Header="{loc:Tr Text='连接管理器'}" Click="OpenManagerClicked"/>
+            <MenuItem Header="{loc:Tr Text='新建连接…'}" Click="NewServerClicked"/>
+            <MenuItem Header="{loc:Tr Text='密钥管理器…'}" Click="ManageKeysClicked"/>
+            <MenuItem Header="{loc:Tr Text='快捷命令…'}" Click="LibraryClicked"/>
+            <Separator/>
+            <MenuItem x:Name="WorkspaceActions" Header="{loc:Tr Text='工作区'}">
+              <MenuItem Header="{loc:Tr Text='保存当前工作现场'}" Click="SaveWorkSessionClicked"/>
+              <MenuItem Header="{loc:Tr Text='恢复已保存的现场…'}" Click="RestoreWorkSessionClicked"/>
+              <MenuItem Header="{loc:Tr Text='恢复上次退出的现场…'}" Click="RestoreLastSessionClicked"/>
+              <Separator/>
+              <MenuItem Header="{loc:Tr Text='导入中心…'}" Click="ImportClicked"/>
+              <MenuItem Header="{loc:Tr Text='导出配置…'}" Click="ExportBackupClicked"/>
+              <MenuItem Header="{loc:Tr Text='切换工作区…'}" Click="ChooseWorkspaceClicked"/>
+              <Separator/>
+              <MenuItem Header="{loc:Tr Text='清空快速连接记录…'}" Click="ClearVisitsClicked"/>
+            </MenuItem>
+            <MenuItem x:Name="SessionActions" Header="{loc:Tr Text='会话工具'}">
+              <MenuItem Header="{loc:Tr Text='搜索全部终端…'}" Click="SearchSessionsClicked"/>
+              <MenuItem Header="{loc:Tr Text='对比群发回显…'}" Click="CompareSessionsClicked"/>
+              <MenuItem Header="{loc:Tr Text='多机文件同步…'}" Click="FileSyncClicked"/>
+              <Separator/>
+              <MenuItem Header="{loc:Tr Text='休眠空闲后台终端'}" Click="SleepSessionsClicked"/>
+            </MenuItem>
+            <MenuItem x:Name="ViewActions" Header="{loc:Tr Text='视图'}">
+              <MenuItem x:Name="NewWindowMenu" Header="{loc:Tr Text='新建窗口'}" Click="NewWindowClicked"/>
+              <Separator/>
+              <MenuItem Header="{loc:Tr Text='显示或隐藏侧栏'}" Click="ToggleSidebar"/>
+              <MenuItem Header="{loc:Tr Text='终端外观…'}" Tag="appearance" Click="LayoutClicked"/>
+              <Separator/>
+              <MenuItem Header="{loc:Tr Text='左右分屏'}" Tag="columns" Click="LayoutClicked"/>
+              <MenuItem Header="{loc:Tr Text='上下分屏'}" Tag="rows" Click="LayoutClicked"/>
+              <MenuItem Header="{loc:Tr Text='恢复单屏'}" Tag="single" Click="LayoutClicked"/>
+              <MenuItem Header="{loc:Tr Text='移到独立窗口'}" Tag="detach" Click="LayoutClicked"/>
+            </MenuItem>
+            <Separator/>
+            <MenuItem Header="{loc:Tr Text='选项…'}" Click="OptionsClicked"/>
+          </ContextMenu></Button.ContextMenu>
+          <Path Data="M1 2 H16 M1 8 H16 M1 14 H16" Style="{StaticResource ToolIcon}" Width="15" Height="12" Stroke="#787878"/>
+        </Button>
+            <Button DockPanel.Dock="Right" x:Name="ToolsButton" Style="{StaticResource IconButton}" AutomationProperties.Name="{loc:Tr Text='工具箱'}" Click="ToolboxClicked" Width="30" Height="29" Margin="0,0,0,2" ToolTip="{loc:Tr Text='工具箱'}">
+              <Path Data="M0 0H7V6H0Z M9 0H16V6H9Z M0 8H7V14H0Z M9 8H16V14H9Z" Style="{StaticResource ToolIcon}" Stroke="#787878" Width="16" Height="15"/>
+            </Button>
+        <Button x:Name="ManagerTab" Foreground="#323232" Click="ManagerClicked" ToolTip="{loc:Tr Text='快速连接'}" Margin="1,1,1,-1" FontWeight="Normal" MinWidth="110" Padding="9,0" AutomationProperties.Name="{loc:Tr Text='新标签页'}">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource QuietButton}">
+              <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="Frame" Padding="{TemplateBinding Padding}" Background="#FAFAFA" CornerRadius="1,1,0,0" BorderBrush="{StaticResource WorkspaceTabEdgeBrush}" BorderThickness="1,1,1,0">
+                  <Grid>
+                    <Border Height="2" Margin="-8,-1" CornerRadius="1" VerticalAlignment="Top" Background="{StaticResource WorkspaceMarkerBrush}"/>
+                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                  </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <DataTrigger Binding="{Binding SelectedIndex, ElementName=SessionTabs}" Value="-1">
+                    <Setter TargetName="Frame" Property="Background" Value="#FDFDFD"/>
+                    <Setter Property="Foreground" Value="#323232"/>
+                  </DataTrigger>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="White"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></Setter.Value></Setter>
+            </Style>
+          </Button.Style>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="1" Foreground="#323232" Margin="0,0,7,0"/><TextBlock Text="{loc:Tr Text='新标签页'}"/></StackPanel>
+        </Button>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MaxWidth="{Binding ActualWidth, ElementName=TabLimit}"/><ColumnDefinition Width="31"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Border x:Name="TabLimit" Grid.ColumnSpan="3" Margin="0,0,34,0" IsHitTestVisible="False"/>
+          <Button Grid.Column="1" Style="{StaticResource IconButton}" Click="NewSessionClicked" ToolTip="{loc:Tr Text='新标签页'}" AutomationProperties.Name="{loc:Tr Text='打开新会话'}">
+            <Path Style="{StaticResource ToolIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="Black" StrokeThickness="1.7"/>
+          </Button>
+            <ListBox x:Name="SessionTabs" Margin="0,1,0,0" FontSize="13" FontWeight="Normal" SelectionChanged="SessionSelected" Background="Transparent"
+                     BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="ScrollTabs" AutomationProperties.Name="{loc:Tr Text='SSH 会话标签'}"
+                     ContextMenuOpening="SessionMenuOpening" PreviewMouseLeftButtonDown="TabPressed">
+              <ListBox.ContextMenu>
+                <ContextMenu x:Name="SessionMenu" Style="{StaticResource ClassicPopup}" MinWidth="100">
+                  <ContextMenu.Resources><Style TargetType="MenuItem" BasedOn="{StaticResource ClassicMenuAction}"/></ContextMenu.Resources>
+                  <MenuItem x:Name="DuplicateTab" Header="{loc:Tr Text='复制标签'}" Click="SessionMenuClick"/>
+                  <Separator Style="{StaticResource ClassicMenuSeparator}"/>
+                  <MenuItem x:Name="ConnectTab" Header="{loc:Tr Text='连接'}" Click="SessionMenuClick"/>
+                  <MenuItem x:Name="ConnectAllTabs" Header="{loc:Tr Text='连接全部'}" Click="SessionMenuClick"/>
+                  <Separator Style="{StaticResource ClassicMenuSeparator}"/>
+                  <MenuItem x:Name="DisconnectTab" Header="{loc:Tr Text='断开'}" Click="SessionMenuClick"/>
+                  <Separator Style="{StaticResource ClassicMenuSeparator}"/>
+                  <MenuItem x:Name="CloseOneTab" Header="{loc:Tr Text='关闭'}" Click="SessionMenuClick"/>
+                  <Separator Style="{StaticResource ClassicMenuSeparator}"/>
+                  <MenuItem x:Name="CloseOtherTabs" Header="{loc:Tr Text='关闭其他'}" Click="SessionMenuClick"/>
+                  <MenuItem x:Name="CloseEveryTab" Header="{loc:Tr Text='关闭全部'}" Click="SessionMenuClick"/>
+                </ContextMenu>
+              </ListBox.ContextMenu>
+              <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="Foreground" Value="#5A5A5A"/>
+                  <Setter Property="Margin" Value="0,0,2,0"/>
+                  <Setter Property="Cursor" Value="Hand"/>
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <Grid><Border x:Name="Tab" Background="#FAFAFA" CornerRadius="1,1,0,0" BorderThickness="1,1,1,0"
+                                BorderBrush="{StaticResource WorkspaceTabEdgeBrush}" Padding="10,0,4,0" MinHeight="30" MinWidth="108">
+                          <ContentPresenter VerticalAlignment="Center"/>
+                        </Border><Border x:Name="Stripe" CornerRadius="1" Margin="1,0" VerticalAlignment="Top" Height="2" IsHitTestVisible="False"/></Grid>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="White"/></Trigger>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Tab" Property="Background" Value="#FDFDFD"/>
+                            <Setter TargetName="Stripe" Property="Background" Value="{StaticResource WorkspaceMarkerBrush}"/>
+                            <Setter Property="Foreground" Value="#323232"/>
+                            <Setter Property="FontWeight" Value="Normal"/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel LastChildFill="False">
+                    <Ellipse Width="7" Height="7" Fill="{Binding StatusBrush}" Margin="0,0,7,0" Visibility="{Binding DotVisibility}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Index}" FontWeight="Normal" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Name}" MaxWidth="166" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                      <TextBlock.ToolTip><StackPanel><TextBlock Text="{Binding Name}"/><TextBlock Text="{loc:Tr Text='左右拖动排序，拖出标签栏打开独立窗口'}"/></StackPanel></TextBlock.ToolTip>
+                    </TextBlock>
+                    <Button DockPanel.Dock="Right" Margin="9,0,0,0" Style="{StaticResource TabClose}" Tag="{Binding}" Click="CloseSessionClicked"
+                            ToolTip="{loc:Tr Text='关闭会话'}" AutomationProperties.Name="{loc:Tr Text='关闭会话'}">
+                      <Path Style="{StaticResource ToolIcon}" Data="{StaticResource CloseIcon}" Width="8" Height="8" Stroke="#979797" StrokeThickness="1.35"/>
+                    </Button>
+                  </DockPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          <Border x:Name="TabInsertionMark" Width="2" HorizontalAlignment="Left" Background="{StaticResource WorkspaceMarkerBrush}"
+                  IsHitTestVisible="False" Visibility="Collapsed">
+            <Border.RenderTransform><TranslateTransform x:Name="TabInsertionOffset"/></Border.RenderTransform>
+          </Border>
+        </Grid>
+      </DockPanel>
+    </Border>
+      <Grid Grid.Column="2" Grid.Row="1" Background="White">
+        <Grid x:Name="SessionHost"/>
+        <Grid x:Name="WelcomePanel" Background="White">
+          <Grid x:Name="DirectoryBody" Background="White">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition x:Name="TreeColumn" Width="0"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+      <Border x:Name="ConnectionTreePanel" Visibility="Collapsed" Background="White" TextElement.Foreground="{StaticResource WorkspaceTextBrush}"
+              TextElement.FontFamily="Segoe UI, Microsoft YaHei UI" TextElement.FontSize="13" TextOptions.TextRenderingMode="ClearType">
+        <Border.Resources>
+          <local:ManagerColumnLayout x:Key="ManagerLayout"/>
+          <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Foreground" Value="{StaticResource WorkspaceMutedBrush}"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                  <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderThickness="1" BorderBrush="Transparent">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                      <Setter TargetName="Frame" Property="BorderBrush" Value="#646464"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+          <Style x:Key="ColumnDivider" TargetType="Thumb">
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="Cursor" Value="SizeWE"/>
+            <Setter Property="ToolTip" Value="{loc:Tr Text='拖动调整列宽'}"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                  <Grid Background="Transparent">
+                    <Border x:Name="Rule" Width="1" Background="#BEBEBE" HorizontalAlignment="Left" Margin="4,6,0,6" UseLayoutRounding="False" SnapsToDevicePixels="False"/>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rule" Property="Background" Value="#777777"/></Trigger>
+                    <Trigger Property="IsDragging" Value="True"><Setter TargetName="Rule" Property="Background" Value="#404040"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+            <EventSetter Event="DragDelta" Handler="ColumnDragged"/>
+            <EventSetter Event="DragCompleted" Handler="ColumnDragFinished"/>
+          </Style>
+          <Style x:Key="ManagerIcon" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="30"/><Setter Property="Height" Value="28"/>
+            <Setter Property="Foreground" Value="{StaticResource WorkspaceHintBrush}"/>
+          </Style>
+          <Style x:Key="ManagerSearchStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="CaretBrush" Value="Black"/>
+            <Setter Property="SelectionBrush" Value="#9EC4E7"/>
+            <Style.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="#C8C8C8"/>
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+          <Style x:Key="ColumnTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource WorkspaceMutedBrush}"/><Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+          </Style>
+          <LinearGradientBrush x:Key="FolderTile" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Offset="0" Color="#FFF2AE"/><GradientStop Offset=".5" Color="#F4DB94"/>
+            <GradientStop Offset="1" Color="#E8C77C"/>
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="DesktopTile" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Offset="0" Color="#83CCF7"/><GradientStop Offset=".5" Color="#5EABEF"/><GradientStop Offset="1" Color="#307BD8"/>
+          </LinearGradientBrush>
+          <Geometry x:Key="TreeFolder">M1 4 Q1 2.5 2.5 2.5 H6 L8 4.5 H14.5 Q16 4.5 16 6 V13 Q16 14.5 14.5 14.5 H2.5 Q1 14.5 1 13 Z</Geometry>
+        </Border.Resources>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="29"/><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
+          <Border Background="#F5F5F5" BorderBrush="#C8C8C8" BorderThickness="0,0,0,1">
+            <DockPanel Margin="7,0,10,0">
+              <Button Style="{StaticResource ManagerIcon}" Click="NewServerClicked" ToolTip="{loc:Tr Text='新建连接'}" AutomationProperties.Name="{loc:Tr Text='新建连接'}">
+                <Grid Width="18" Height="18">
+                  <Rectangle Margin="1,2,2,3" Stroke="#B8B8B8" StrokeThickness="1.4" Fill="White" RadiusX="2" RadiusY="2"/>
+                  <Path Data="M4 6L6 8 4 10 M8 10H10" Stroke="#8C94AC" StrokeThickness="1.3" StrokeLineJoin="Round"/>
+                  <Path Data="M14 10V18 M10 14H18" Stroke="White" StrokeThickness="4.5"/>
+                  <Path Data="M14 10V18 M10 14H18" Stroke="#438658" StrokeThickness="1.8"/>
+                </Grid>
+              </Button>
+              <Button Style="{StaticResource ManagerIcon}" Click="NewGroupClicked" ToolTip="{loc:Tr Text='新建分组'}" AutomationProperties.Name="{loc:Tr Text='新建分组'}">
+                <Grid Width="18" Height="18">
+                  <Path Data="{StaticResource TreeFolder}" Fill="#A7CAF6" Stroke="#75A9EA" StrokeThickness="1.25"/>
+                  <Path Data="M14 10V18 M10 14H18" Stroke="White" StrokeThickness="4.5"/>
+                  <Path Data="M14 10V18 M10 14H18" Stroke="#438658" StrokeThickness="1.8"/>
+                </Grid>
+              </Button>
+              <Border Width="1" Background="{StaticResource WorkspaceRuleBrush}" Margin="5,12"/>
+              <Button Style="{StaticResource ManagerIcon}" x:Name="CollapseButton" Foreground="#8C94AC" Click="ExpandGroupsClicked" ToolTip="{loc:Tr Text='全部折叠'}" AutomationProperties.Name="{loc:Tr Text='全部折叠'}">
+                <Path Style="{StaticResource ToolIcon}" Data="M1 11V1H11 M5 5H16V16H5Z M8 10.5H13"/>
+              </Button>
+              <Button Style="{StaticResource ManagerIcon}" x:Name="ExpandButton" Foreground="#8C94AC" Click="ExpandGroupsClicked" ToolTip="{loc:Tr Text='全部展开'}" AutomationProperties.Name="{loc:Tr Text='全部展开'}">
+                <Path Style="{StaticResource ToolIcon}" Data="M1 11V1H11 M5 5H16V16H5Z M8 10.5H13 M10.5 8V13"/>
+              </Button>
+              <Button x:Name="KeyManager" Style="{StaticResource ManagerIcon}" Click="ManageKeysClicked" ToolTip="{loc:Tr Text='密钥管理器'}" AutomationProperties.Name="{loc:Tr Text='密钥管理器'}"
+                      FocusVisualStyle="{x:Null}">
+                <Image Width="18" Height="18" Source="{StaticResource KeyIcon}" IsHitTestVisible="False"/>
+              </Button>
+              <CheckBox x:Name="ShowDeleted" Margin="9,0,6,0" Foreground="{StaticResource WorkspaceTextBrush}" Content="{loc:Tr Text='显示已删除'}" VerticalAlignment="Center" Click="ManagerFilterChanged" ToolTip="{loc:Tr Text='显示本机已移除的连接和分组，可右键恢复'}"/>
+              <ComboBox DockPanel.Dock="Right" Width="75" Height="28" MinHeight="24" VerticalAlignment="Center" SelectedIndex="0" x:Name="ProtocolFilter" Foreground="{StaticResource WorkspaceTextBrush}"
+                        Padding="6,0" AutomationProperties.Name="{loc:Tr Text='连接类型'}" SelectionChanged="ManagerFilterChanged">
+                <ComboBoxItem Content="{loc:Tr Text='全部'}"/><ComboBoxItem Content="SSH"/><ComboBoxItem Content="RDP"/>
+              </ComboBox>
+              <Grid Margin="4,0,8,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="9*" MaxWidth="205"/></Grid.ColumnDefinitions>
+                <Grid Grid.Column="1" VerticalAlignment="Center">
+                  <TextBox x:Name="ManagerSearch" Style="{StaticResource ManagerSearchStyle}" Foreground="{StaticResource WorkspaceTextBrush}" TextChanged="ManagerFilterChanged" KeyDown="ManagerSearchKeyDown"
+                           MinHeight="26" Height="28" Padding="27,1,6,1" AutomationProperties.Name="{loc:Tr Text='搜索连接'}"/>
+                  <Path Data="{StaticResource SearchIcon}" Style="{StaticResource LineIcon}" Stroke="{StaticResource WorkspaceHintBrush}" Width="13" Height="13" Margin="8,0,0,0" HorizontalAlignment="Left"/>
+                  <TextBlock Text="{loc:Tr Text='搜索连接'}" Margin="28,0,6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             Foreground="{StaticResource WorkspaceHintBrush}" IsHitTestVisible="False">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=ManagerSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </Grid>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <Border x:Name="ColumnHeaderBar" Grid.Row="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,0,0,1" Background="White">
+            <Border.ContextMenu>
+              <ContextMenu Opened="ColumnMenuOpened" Closed="ColumnMenuClosed">
+                <MenuItem Header="{loc:Tr Text='主机'}" Tag="1" IsCheckable="True" StaysOpenOnClick="True" Click="ColumnVisibilityClicked"/>
+                <MenuItem Header="{loc:Tr Text='端口'}" Tag="2" IsCheckable="True" StaysOpenOnClick="True" Click="ColumnVisibilityClicked"/>
+                <MenuItem Header="{loc:Tr Text='用户名'}" Tag="3" IsCheckable="True" StaysOpenOnClick="True" Click="ColumnVisibilityClicked"/>
+                <MenuItem Header="{loc:Tr Text='备注'}" Tag="4" IsCheckable="True" StaysOpenOnClick="True" Click="ColumnVisibilityClicked"/>
+                <Separator/>
+                <MenuItem Header="{loc:Tr Text='恢复默认列'}" Click="ResetColumnsClicked"/>
+              </ContextMenu>
+            </Border.ContextMenu>
+            <DockPanel>
+              <Border DockPanel.Dock="Right" Width="{x:Static SystemParameters.VerticalScrollBarWidth}"/>
+              <Button DockPanel.Dock="Right" x:Name="ColumnOptions" Width="24" Margin="0,0,6,0" Style="{StaticResource HeaderAction}"
+                      ToolTip="{loc:Tr Text='列设置'}" AutomationProperties.Name="{loc:Tr Text='列设置'}"
+                      Foreground="{StaticResource WorkspaceMutedBrush}" Click="ColumnOptionsClicked">
+                <Path Style="{StaticResource ToolIcon}" Width="14" Height="12" Data="M1 1H17V14H1Z M6 1V14 M12 1V14"/>
+              </Button>
+              <!-- Match the tree expander and keep the column chooser above the row edit button. -->
+              <Grid x:Name="ManagerColumns" Margin="25,0,0,0" SizeChanged="ColumnsSizeChanged">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="{Binding Widths[0], Source={StaticResource ManagerLayout}}"/>
+                  <ColumnDefinition Width="{Binding Widths[1], Source={StaticResource ManagerLayout}}"/>
+                  <ColumnDefinition Width="{Binding Widths[2], Source={StaticResource ManagerLayout}}"/>
+                  <ColumnDefinition Width="{Binding Widths[3], Source={StaticResource ManagerLayout}}"/>
+                  <ColumnDefinition Width="{Binding Widths[4], Source={StaticResource ManagerLayout}}"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="AllServers" Foreground="{StaticResource WorkspaceMutedBrush}" Style="{StaticResource HeaderAction}" HorizontalAlignment="Left"
+                        Click="ShowAllClicked" ToolTip="{loc:Tr Text='返回连接根目录'}">
+                  <StackPanel Orientation="Horizontal">
+                    <Path Data="M1 8L8 2 15 8 M3 7V15H7V10H10V15H14V7" Style="{StaticResource ToolIcon}" Width="13" Height="13" Margin="1,0,7,0"/>
+                    <TextBlock Text="{loc:Tr Text='名称'}" Style="{StaticResource ColumnTitle}"/>
+                  </StackPanel>
+                </Button>
+                <TextBlock Grid.Column="1" x:Name="HostHeading" Visibility="{Binding Cells[1], Source={StaticResource ManagerLayout}}" Text="{loc:Tr Text='主机'}" Style="{StaticResource ColumnTitle}"/>
+                <TextBlock Grid.Column="2" Visibility="{Binding Cells[2], Source={StaticResource ManagerLayout}}" Text="{loc:Tr Text='端口'}" Style="{StaticResource ColumnTitle}"/>
+                <TextBlock Grid.Column="3" Visibility="{Binding Cells[3], Source={StaticResource ManagerLayout}}" Text="{loc:Tr Text='用户名'}" Style="{StaticResource ColumnTitle}"/>
+                <TextBlock Grid.Column="4" Visibility="{Binding Cells[4], Source={StaticResource ManagerLayout}}" Text="{loc:Tr Text='备注'}" Style="{StaticResource ColumnTitle}"/>
+                <Thumb Grid.Column="0" Tag="0" Style="{StaticResource ColumnDivider}" Visibility="{Binding Dividers[0], Source={StaticResource ManagerLayout}}"/>
+                <Thumb Grid.Column="1" Tag="1" Style="{StaticResource ColumnDivider}" Visibility="{Binding Dividers[1], Source={StaticResource ManagerLayout}}"/>
+                <Thumb Grid.Column="2" Tag="2" Style="{StaticResource ColumnDivider}" Visibility="{Binding Dividers[2], Source={StaticResource ManagerLayout}}"/>
+                <Thumb Grid.Column="3" Tag="3" Style="{StaticResource ColumnDivider}" Visibility="{Binding Dividers[3], Source={StaticResource ManagerLayout}}"/>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <TreeView Grid.Row="2" x:Name="ServerTree" Margin="0,3,0,1" BorderThickness="0" Background="Transparent"
+                    ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    SelectedItemChanged="TreeSelectionChanged" MouseDoubleClick="TreeDoubleClick" KeyDown="TreeKeyDown"
+                    PreviewMouseLeftButtonDown="TreeLeftDown" PreviewKeyDown="TreeNavigationKey" TreeViewItem.Collapsed="TreeCollapsed"
+                    PreviewMouseRightButtonDown="TreeRightClick" AutomationProperties.Name="{loc:Tr Text='服务器与分组'}">
+            <TreeView.ContextMenu>
+              <ContextMenu Opened="TreeMenuOpened">
+                <MenuItem x:Name="MenuConnect" Header="{loc:Tr Text='打开连接'}" InputGestureText="Enter" Click="ConnectClicked"/>
+                <MenuItem x:Name="MenuEdit" Header="{loc:Tr Text='编辑'}" InputGestureText="F2" Click="EditClicked"/>
+                <Separator/>
+                <MenuItem x:Name="TreeCut" Header="{loc:Tr Text='剪切'}" InputGestureText="Ctrl+X" Tag="X" Click="ConnectionClipboardClicked"/>
+                <MenuItem x:Name="TreeCopy" Header="{loc:Tr Text='复制'}" InputGestureText="Ctrl+C" Tag="C" Click="ConnectionClipboardClicked"/>
+                <MenuItem x:Name="TreePaste" Header="{loc:Tr Text='粘贴'}" InputGestureText="Ctrl+V" Tag="V" Click="ConnectionClipboardClicked"/>
+                <MenuItem x:Name="PasteRoot" Header="{loc:Tr Text='粘贴到根目录'}" Tag="Root" Click="ConnectionClipboardClicked"/>
+                <Separator/>
+                <MenuItem Header="{loc:Tr Text='新建连接'}" Click="NewServerClicked"/>
+                <MenuItem Header="{loc:Tr Text='新建分组'}" Click="NewGroupClicked"/>
+                <Separator/>
+                <MenuItem x:Name="MenuRemove" Header="{loc:Tr Text='移除…'}" InputGestureText="Delete" Click="RemoveClicked"/>
+                <MenuItem x:Name="MenuRestore" Header="{loc:Tr Text='恢复'}" Click="RestoreClicked"/>
+                <Separator/><MenuItem Header="{loc:Tr Text='导入中心…'}" Click="ImportClicked"/>
+                <MenuItem Header="{loc:Tr Text='导出配置…'}" Click="ExportBackupClicked"/>
+              </ContextMenu>
+            </TreeView.ContextMenu>
+            <TreeView.Resources>
+              <Style TargetType="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="TreeViewItem">
+                      <StackPanel>
+                        <Border x:Name="Entry" Background="Transparent" CornerRadius="0" Margin="4,0" Padding="2,0" BorderThickness="3,0,0,0" BorderBrush="Transparent" Height="25">
+                          <Grid>
+                            <ToggleButton x:Name="Chevron" Panel.ZIndex="1" Focusable="False" Width="16" HorizontalAlignment="Left" Margin="{Binding Indent}" Background="Transparent"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                              <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                  <Grid Background="Transparent">
+                                    <Path x:Name="Arrow" Data="M1 1 L5 5 1 9" Stroke="#B4B4B4" StrokeThickness="1.35"
+                                          StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+                                  </Grid>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                      <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+                                    </Trigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </ToggleButton.Template>
+                            </ToggleButton>
+                            <Button x:Name="RowGear" HorizontalAlignment="Right" Width="24" Height="21" MinHeight="20" Padding="0"
+                                    Visibility="Hidden" Focusable="False" Style="{StaticResource IconButton}" Click="ServerGearClicked"
+                                    AutomationProperties.Name="{loc:Tr Text='编辑连接'}" ToolTip="{loc:Tr Text='编辑连接'}">
+                              <Path Width="14" Height="14" Stretch="Uniform" Fill="{StaticResource WorkspaceMutedBrush}" Data="{StaticResource SettingsGear}"/>
+                            </Button>
+                            <ContentPresenter x:Name="PART_Header" ContentSource="Header" Margin="16,0,24,0" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Border>
+                        <ItemsPresenter x:Name="ItemsHost"/>
+                      </StackPanel>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="False"><Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed"/></Trigger>
+                        <Trigger Property="HasItems" Value="False"><Setter TargetName="Chevron" Property="Visibility" Value="Hidden"/></Trigger>
+                        <Trigger SourceName="Entry" Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Entry" Property="Background" Value="{StaticResource WorkspaceHoverBrush}"/>
+                          <Setter TargetName="RowGear" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsDeleted}" Value="True"><Setter TargetName="Entry" Property="Opacity" Value=".52"/></DataTrigger>
+                        <DataTrigger Binding="{Binding IsMarked}" Value="True">
+                          <Setter TargetName="Entry" Property="Background" Value="{StaticResource WorkspaceSelectionBrush}"/>
+                          <Setter TargetName="Entry" Property="BorderBrush" Value="{StaticResource WorkspaceSelectionBrush}"/>
+                          <Setter TargetName="RowGear" Property="Visibility" Value="Visible"/>
+                          <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsGroup}" Value="True"><Setter TargetName="RowGear" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                        <DataTrigger Binding="{Binding IsDeleted}" Value="True"><Setter TargetName="RowGear" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </TreeView.Resources>
+            <TreeView.ItemTemplate>
+              <HierarchicalDataTemplate DataType="{x:Type local:ServerTreeNode}" ItemsSource="{Binding Children}">
+                <Grid ToolTip="{Binding Tooltip}" Height="25">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{Binding Widths[0], Source={StaticResource ManagerLayout}}"/>
+                    <ColumnDefinition Width="{Binding Widths[1], Source={StaticResource ManagerLayout}}"/>
+                    <ColumnDefinition Width="{Binding Widths[2], Source={StaticResource ManagerLayout}}"/>
+                    <ColumnDefinition Width="{Binding Widths[3], Source={StaticResource ManagerLayout}}"/>
+                    <ColumnDefinition Width="{Binding Widths[4], Source={StaticResource ManagerLayout}}"/>
+                  </Grid.ColumnDefinitions>
+                  <local:TreeLabelInset x:Name="NameCell" Indent="{Binding Indent.Left}">
+                    <DockPanel x:Name="Label" ClipToBounds="True">
+                      <Grid Width="17" Height="17" Margin="0,0,6,0">
+                        <Grid x:Name="FolderShape" Visibility="Collapsed">
+                          <Path Data="{StaticResource TreeFolder}" Fill="{StaticResource FolderTile}" Stroke="#A88540" StrokeThickness="1"/>
+                          <Path Data="M1.5 6H15.5" Stroke="#E5C37E"/>
+                        </Grid>
+                        <Button x:Name="CompactPickRowKey" Style="{StaticResource QuietButton}" Visibility="Collapsed"
+                                Padding="0" MinHeight="0" Focusable="False" Click="RowKeyClicked"
+                                ToolTip="{loc:Tr Text='为此连接选择私钥'}" AutomationProperties.Name="{loc:Tr Text='选择私钥…'}">
+                          <Image Width="15" Height="15" Source="{StaticResource KeyIcon}"/>
+                        </Button>
+                        <Grid x:Name="Device">
+                          <Image x:Name="SshDevice" Width="16" Height="13" Source="{StaticResource SshConnectionIcon}" IsHitTestVisible="False"/>
+                          <Grid x:Name="DesktopDevice" Visibility="Collapsed">
+                            <Rectangle Height="11" Margin="0,0,0,3" VerticalAlignment="Center" Stroke="#B0D8EC" Fill="{StaticResource DesktopTile}" RadiusX="1.4" RadiusY="1.4" StrokeThickness="1"/>
+                            <Path Stroke="#A9A9A9" StrokeThickness="1.25" Data="M8.5 12V15 M4.5 15H12.5"/>
+                          </Grid>
+                        </Grid>
+                      </Grid>
+                      <Border x:Name="GroupCount" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Margin="2,0,6,0" Padding="2,0">
+                        <TextBlock Text="{Binding CountText}" Foreground="{StaticResource WorkspaceMutedBrush}" FontSize="11.5" TextAlignment="Center"/>
+                      </Border>
+                      <TextBlock x:Name="RowName" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,5,0"/>
+                    </DockPanel>
+                  </local:TreeLabelInset>
+                  <TextBlock Grid.Column="1" x:Name="HostCell" Visibility="{Binding Cells[1], Source={StaticResource ManagerLayout}}" Foreground="{StaticResource WorkspaceTextBrush}" Text="{Binding Server.Host}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Server.Port}" Visibility="{Binding Cells[2], Source={StaticResource ManagerLayout}}" Foreground="{StaticResource WorkspaceMutedBrush}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="3" Text="{Binding Server.Username}" Visibility="{Binding Cells[3], Source={StaticResource ManagerLayout}}" Foreground="{StaticResource WorkspaceMutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                  <Grid Grid.Column="4" Visibility="{Binding Cells[4], Source={StaticResource ManagerLayout}}">
+                    <TextBlock x:Name="RowInfo" Text="{Binding Info}" ToolTip="{Binding Info}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource WorkspaceTextBrush}" VerticalAlignment="Center"/>
+                    <Button x:Name="PickRowKey" Visibility="Collapsed" Style="{StaticResource QuietButton}" MinHeight="19" Padding="1,0"
+                            HorizontalAlignment="Left" Content="{loc:Tr Text='选择私钥…'}" Foreground="#494949" Click="RowKeyClicked" ToolTip="{loc:Tr Text='为此连接选择私钥'}"/>
+                  </Grid>
+                </Grid>
+                <HierarchicalDataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding NeedsKey}" Value="True">
+                    <Setter TargetName="RowInfo" Property="Visibility" Value="Collapsed"/><Setter TargetName="PickRowKey" Property="Visibility" Value="Visible"/>
+                  </DataTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding NeedsKey}" Value="True"/>
+                      <Condition Binding="{Binding Cells[4], Source={StaticResource ManagerLayout}}" Value="Collapsed"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Device" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="CompactPickRowKey" Property="Visibility" Value="Visible"/>
+                  </MultiDataTrigger>
+                  <DataTrigger Binding="{Binding IsGroup}" Value="True">
+                    <Setter TargetName="NameCell" Property="Grid.ColumnSpan" Value="5"/>
+                    <Setter TargetName="Label" Property="HorizontalAlignment" Value="Left"/>
+                    <Setter TargetName="GroupCount" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="RowName" Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/>
+                    <Setter TargetName="Device" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="FolderShape" Property="Visibility" Value="Visible"/>
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding IsDesktop}" Value="True">
+                    <Setter TargetName="SshDevice" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="DesktopDevice" Property="Visibility" Value="Visible"/>
+                  </DataTrigger>
+                </HierarchicalDataTemplate.Triggers>
+              </HierarchicalDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+          <TextBlock Grid.Row="2" x:Name="NoManagerMatches" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource WorkspaceHintBrush}" FontSize="12" IsHitTestVisible="False"/>
+          <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
+            <DockPanel Margin="0,0,8,0">
+              <StackPanel Orientation="Horizontal" Background="#FAF0DC">
+                <Path Style="{StaticResource LineIcon}" Stroke="#5A6478" Margin="10,0,0,0" Width="14" Height="14" Data="M1 1 H17 V12 H1 Z M9 12V16 M5 16H13"/>
+                <TextBlock Text="{loc:Tr Text='本机'}" Foreground="#5A6478" Margin="5,0,10,0" VerticalAlignment="Center" FontSize="12"/>
+              </StackPanel>
+              <Border Background="{StaticResource WorkspaceRuleBrush}" Width="1" Margin="0,8,13,8"/>
+              <CheckBox x:Name="CloseOnConnect" Foreground="{StaticResource WorkspaceTextBrush}" Content="{loc:Tr Text='连接后关闭窗口'}" VerticalAlignment="Center" Click="CloseOnConnectChanged" IsChecked="True"/>
+              <TextBlock x:Name="ManagerStatus" Foreground="{StaticResource WorkspaceMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" Margin="10,0,4,0"/>
+            </DockPanel>
+          </Border>
+        </Grid>
+      </Border>
+            <Grid Grid.Column="1">
+              <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Border Background="White" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,0,0,1">
+                <DockPanel Margin="7,0,4,0">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Click="ImportClicked" ToolTip="{loc:Tr Text='从 FinalShell、OpenSSH、PuTTY、WinSCP、Xshell、远程桌面或 CSV 导入'}" AutomationProperties.Name="{loc:Tr Text='导入中心'}">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource ToolIcon}" Data="{StaticResource ImportIcon}" Stroke="{StaticResource WorkspaceMutedBrush}" Margin="0,0,4,0"/><TextBlock Text="{loc:Tr Text='导入中心'}"/></StackPanel>
+                  </Button>
+                  <Button DockPanel.Dock="Right" x:Name="NewConnection" Style="{StaticResource QuietButton}" Click="NewServerClicked" ToolTip="{loc:Tr Text='新建 SSH 或 RDP 连接'}">
+                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource ToolIcon}" Data="{StaticResource AddIcon}" Width="12" Height="12" Stroke="{StaticResource WorkspaceMutedBrush}" Margin="0,0,4,0"/><TextBlock Text="{loc:Tr Text='新建连接'}"/></StackPanel>
+                  </Button>
+                  <TextBlock Text="{loc:Tr Text='快速连接'}" FontWeight="Normal" Foreground="{StaticResource ForegroundBrush}" VerticalAlignment="Center" Margin="6,0,6,0"/>
+        <Grid Margin="5,0,5,0" VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox" MinHeight="24" TextChanged="SearchChanged" KeyDown="SearchKeyDown" Padding="29,1,29,1" Height="29"
+                   AutomationProperties.Name="{loc:Tr Text='搜索服务器或分组'}" Background="White">
+            <TextBox.ContextMenu><ContextMenu>
+              <MenuItem Header="{loc:Tr Text='剪切'}" Command="Cut"/><MenuItem Header="{loc:Tr Text='复制'}" Command="Copy"/><MenuItem Header="{loc:Tr Text='粘贴'}" Command="Paste"/>
+              <MenuItem Header="{loc:Tr Text='全选'}" Command="SelectAll"/><Separator/>
+              <MenuItem Header="{loc:Tr Text='清空快速连接记录…'}" Click="ClearVisitsClicked"/>
+            </ContextMenu></TextBox.ContextMenu>
+          </TextBox>
+          <Path Style="{StaticResource LineIcon}" Data="{StaticResource SearchIcon}" HorizontalAlignment="Left" Width="14" Height="14" Margin="9,0,0,0" Stroke="{StaticResource WorkspaceHintBrush}"/>
+          <TextBlock Text="{loc:Tr Text='搜索服务器或分组'}" Foreground="{StaticResource WorkspaceHintBrush}" Margin="30,0,77,0"
+                     VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <TextBlock x:Name="SearchHint" Text="Ctrl + Shift + K" FontSize="11" Foreground="{StaticResource WorkspaceHintBrush}"
+                     HorizontalAlignment="Right" Margin="0,0,11,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <Button x:Name="ClearSearch" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Margin="0,0,3,0" Visibility="Collapsed"
+                  Click="ClearSearchClicked" ToolTip="{loc:Tr Text='清空搜索'}" AutomationProperties.Name="{loc:Tr Text='清空搜索'}">
+            <Path Data="{StaticResource CloseIcon}" Style="{StaticResource ToolIcon}" Width="11" Height="11"/>
+          </Button>
+        </Grid>
+                </DockPanel>
+              </Border>
+              <Button x:Name="OpenDirectory" Grid.Row="1" Content="{loc:Tr Text='打开连接管理器'}" Foreground="{StaticResource WorkspaceTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Padding="15,8" Click="OpenManagerClicked">
+                <Button.ContentTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="M1 15V3H7L10 6H17V8H4L1 15Z M1 15L4 8H20L17 15Z" Fill="Transparent" Stroke="#1883D7" Style="{StaticResource ToolIcon}" Width="19" Height="16" Margin="0,0,9,0"/>
+                      <TextBlock Text="{Binding}" VerticalAlignment="Center" FontWeight="Normal"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </Button.ContentTemplate>
+              </Button>
+              <Grid Grid.Row="1" x:Name="ConnectionDirectory">
+                <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition/></Grid.RowDefinitions>
+                <DockPanel Margin="9,0,5,0">
+                  <Button x:Name="GroupBack" DockPanel.Dock="Right" Content="{loc:Tr Text='返回'}" Click="ShowAllClicked" Visibility="Collapsed" Style="{StaticResource QuietButton}"/>
+                  <ComboBox x:Name="QuickSort" DockPanel.Dock="Right" Width="112" Height="22" MinHeight="22" Padding="5,0" VerticalAlignment="Center" SelectionChanged="SortChanged" SelectedIndex="0" ToolTip="{loc:Tr Text='连接排序'}">
+                    <ComboBoxItem Content="{loc:Tr Text='访问时间'}"/><ComboBoxItem Content="{loc:Tr Text='名称'}"/><ComboBoxItem Content="{loc:Tr Text='主机'}"/><ComboBoxItem Content="{loc:Tr Text='分组'}"/>
+                  </ComboBox>
+                  <TextBlock x:Name="DirectoryTitle" Text="" VerticalAlignment="Center" Foreground="{StaticResource WorkspaceMutedBrush}" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              <DataGrid x:Name="ConnectionGrid" Foreground="{StaticResource WorkspaceTextBrush}" Grid.Row="1" RowHeight="28" MouseDoubleClick="DirectoryDoubleClick" PreviewKeyDown="DirectoryKeyDown"
+                        AutomationProperties.Name="{loc:Tr Text='已保存的连接'}">
+                <DataGrid.ColumnHeaderStyle>
+                  <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                    <Setter Property="Background" Value="{StaticResource WorkspaceBandBrush}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource WorkspaceRuleBrush}"/>
+                    <Setter Property="FontWeight" Value="Normal"/>
+                    <Setter Property="FontSize" Value="12"/>
+                  </Style>
+                </DataGrid.ColumnHeaderStyle>
+                <DataGrid.Columns>
+                  <DataGridTemplateColumn Header="{loc:Tr Text='名称'}" Width="1.28*" MinWidth="85" SortMemberPath="Name">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <DockPanel ToolTip="{Binding Name}">
+                          <Image x:Name="SearchSshIcon" Source="{StaticResource SshConnectionIcon}" Width="15" Height="14" Margin="0,0,5,0" IsHitTestVisible="False"/>
+                          <Path x:Name="ProfileIcon" Data="{StaticResource DesktopIcon}" Style="{StaticResource LineIcon}" Width="15" Height="14"
+                                Stroke="#307BD8" Margin="0,0,5,0" Visibility="Collapsed"/>
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="Normal" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                          <DataTrigger Binding="{Binding IsDesktop}" Value="True">
+                            <Setter TargetName="SearchSshIcon" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="ProfileIcon" Property="Visibility" Value="Visible"/>
+                          </DataTrigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="{loc:Tr Text='协议'}" Binding="{Binding Protocol}" ElementStyle="{StaticResource GridLabel}" Width="70"/>
+                  <DataGridTextColumn Header="{loc:Tr Text='主机'}" Binding="{Binding Endpoint}" ElementStyle="{StaticResource MonoLabel}" Width="1.22*" MinWidth="111"/>
+                  <DataGridTextColumn Header="{loc:Tr Text='用户名'}" Binding="{Binding Username}" ElementStyle="{StaticResource GridLabel}" Width=".72*" MinWidth="80"/>
+                  <DataGridTextColumn Header="{loc:Tr Text='分组'}" Binding="{Binding GroupName}" ElementStyle="{StaticResource GridLabel}" Width=".86*" MinWidth="68"/>
+                  <DataGridTemplateColumn Header="{loc:Tr Text='操作'}" Width="101" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <StackPanel Orientation="Horizontal" Margin="-5,0,0,0">
+                          <Button Style="{StaticResource QuietButton}" Padding="4,2" Content="{loc:Tr Text='连接'}" Foreground="{StaticResource AccentBrush}" Click="DirectoryConnectClicked"/>
+                          <Button Style="{StaticResource IconButton}" Click="DirectoryEditClicked" ToolTip="{loc:Tr Text='编辑连接'}" AutomationProperties.Name="{loc:Tr Text='编辑连接'}">
+                            <Path Style="{StaticResource ToolIcon}" Width="14" Height="14" StrokeThickness="0" Fill="{StaticResource WorkspaceHintBrush}" Data="{StaticResource SettingsGear}"/>
+                          </Button>
+                        </StackPanel>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+              <StackPanel Grid.Row="1" x:Name="NoResults" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Text="{loc:Tr Text='没有匹配的连接'}" FontSize="16" HorizontalAlignment="Center" FontWeight="Medium"/>
+                <Button Margin="0,15,0,0" Content="{loc:Tr Text='返回'}" Click="ShowAllClicked" HorizontalAlignment="Center"/>
+              </StackPanel>
+              </Grid>
+            <StackPanel Grid.Row="1" x:Name="FirstRunPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22,0,22,26">
+
+              <Grid Width="58" Height="58" Margin="0,0,0,16">
+                <Border Background="{StaticResource WorkspaceBandBrush}" CornerRadius="14"/>
+                <Path Data="{StaticResource TerminalIcon}" Style="{StaticResource LineIcon}" Width="31" Height="28" HorizontalAlignment="Center" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.9"/>
+              </Grid>
+              <TextBlock Text="{loc:Tr Text='连接第一台服务器'}" FontSize="18" FontWeight="Normal" HorizontalAlignment="Center"/>
+              <TextBlock Text="{loc:Tr Text='新建 SSH 或远程桌面连接，或在「导入中心」批量导入。'}" Style="{StaticResource MutedText}"
+                         Margin="0,10,0,21" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="410"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <Button Style="{StaticResource PrimaryButton}" Click="NewServerClicked" Height="34" Padding="16,6" Margin="0,0,10,0">
+                  <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource AddIcon}" Style="{StaticResource ActionIcon}" Width="13" Height="13"/>
+                    <TextBlock Text="{loc:Tr Text='新建连接'}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button Content="{loc:Tr Text='导入中心'}" Click="ImportClicked" Height="34" Padding="16,6"/>
+              </StackPanel>
+            </StackPanel>
+            </Grid>
+          </Grid>
+        </Grid>
+      </Grid>
+    <Popup x:Name="ToolsPopup" Placement="Bottom" PlacementTarget="{Binding ElementName=ToolsButton}" StaysOpen="False"
+           AllowsTransparency="True" Opened="ToolsOpened" Closed="ToolsClosed" VerticalOffset="1">
+      <Border x:Name="ToolSurface" Width="350" Height="320" BorderThickness="1" BorderBrush="{StaticResource WorkspaceTabEdgeBrush}" Background="White" Padding="4" CornerRadius="4"
+              TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{StaticResource ForegroundBrush}" PreviewKeyDown="ToolsKeyDown">
+        <Border.Resources>
+          <Style x:Key="UtilityButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Height" Value="24"/><Setter Property="MinHeight" Value="23"/>
+            <Setter Property="Margin" Value="0,0,4,0"/><Setter Property="Padding" Value="7,0"/>
+            <Setter Property="Foreground" Value="{StaticResource WorkspaceTextBrush}"/><Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+          </Style>
+        </Border.Resources>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="6"/><RowDefinition Height="28"/><RowDefinition Height="28"/><RowDefinition Height="6"/><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
+          <DockPanel Margin="3,0,0,0">
+            <Button DockPanel.Dock="Right" Width="80" Style="{StaticResource UtilityButton}" Margin="4,0,0,0" Content="{loc:Tr Text='路由追踪'}" Click="RouteClicked" ToolTip="{loc:Tr Text='从本机逐跳追踪到目标、代理或跳板入口'}"/>
+            <ComboBox x:Name="ToolSessions" SelectedIndex="-1" Height="24" MinHeight="24" Padding="5,0" VerticalAlignment="Center" SelectionChanged="ToolTargetChanged" DisplayMemberPath="Label" AutomationProperties.Name="{loc:Tr Text='选择已打开的 SSH 会话'}"/>
+          </DockPanel>
+          <Border Grid.Row="1" Height="1" Background="#BFBFBF"/>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="RouteButton" Style="{StaticResource UtilityButton}" Width="78" Content="{loc:Tr Text='路由追踪'}" Click="RouteClicked" ToolTip="{loc:Tr Text='逐跳显示 ICMP 响应地址和耗时'}"/>
+            <Button x:Name="ProcessTool" Style="{StaticResource UtilityButton}" Width="78" Content="{loc:Tr Text='进程管理'}" Click="ProcessToolClicked"/>
+            <Button x:Name="NetworkTool" Style="{StaticResource UtilityButton}" Width="78" Content="{loc:Tr Text='网络监控'}" Click="NetworkClicked"/>
+            <Button x:Name="SpeedTool" Style="{StaticResource UtilityButton}" Width="78" Content="{loc:Tr Text='速度测试'}" Click="SpeedClicked" ToolTip="{loc:Tr Text='通过当前 SSH 连接接收 1 MiB 测试数据，服务器不写入文件'}"/>
+          </StackPanel>
+          <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="ToolProxy" Style="{StaticResource UtilityButton}" Content="{loc:Tr Text='自定义加速'}" Width="90" Click="ProxySettingsClicked" ToolTip="{loc:Tr Text='编辑此连接的代理或 SSH 跳板'}"/>
+            <Button x:Name="BilateralTool" Style="{StaticResource UtilityButton}" Content="{loc:Tr Text='双边TCP加速'}" Width="101" Click="ProxySettingsClicked" ToolTip="{loc:Tr Text='使用已配置到目标 SSH 端口的自建 TCP 中继'}"/>
+          </StackPanel>
+          <Border Grid.Row="4" Height="1" Background="#BFBFBF"/>
+          <DockPanel Grid.Row="5" Margin="5,0,2,0">
+            <Button DockPanel.Dock="Right" Click="ChooseDownloadClicked" Style="{StaticResource IconButton}" MinHeight="16" Width="20" Height="20" Padding="1" ToolTip="{loc:Tr Text='选择下载目录'}" AutomationProperties.Name="{loc:Tr Text='选择下载目录'}">
+              <Path Data="{StaticResource FolderIcon}" Stroke="#222" Stretch="Uniform" Width="14" Height="13" StrokeThickness="1"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="OpenDownloadClicked" Style="{StaticResource IconButton}" MinHeight="16" Width="20" Height="20" Padding="1" ToolTip="{loc:Tr Text='打开下载目录'}" AutomationProperties.Name="{loc:Tr Text='打开下载目录'}">
+              <Path Data="M1,13 V2 H6 L8 4 H13 V6 M1 13L4 6H16L13 13Z" Stroke="#222" Stretch="Uniform" Width="15" Height="12" StrokeThickness="1"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="DownloadMenuClicked" Style="{StaticResource IconButton}" MinHeight="16" Width="15" Height="20" Padding="1" ToolTip="{loc:Tr Text='下载操作'}" AutomationProperties.Name="{loc:Tr Text='下载操作'}">
+              <Button.ContextMenu><ContextMenu>
+                <MenuItem Header="{loc:Tr Text='选择下载目录…'}" Click="ChooseDownloadClicked"/><MenuItem Header="{loc:Tr Text='打开下载目录'}" Click="OpenDownloadClicked"/>
+                <MenuItem Header="{loc:Tr Text='传输队列…'}" Click="ToolQueueClicked"/>
+              </ContextMenu></Button.ContextMenu>
+              <Path Data="M0 0 H8 L4 4 Z" Fill="#111"/>
+            </Button>
+            <TextBlock Text="{loc:Tr Text='下载: '}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="DownloadPath" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </DockPanel>
+          <Border Grid.Row="6" Background="#F5F5F5" BorderBrush="#C2C2C2" BorderThickness="1">
+            <Grid>
+              <ItemsControl x:Name="DownloadItems" Margin="4,2">
+                <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></ControlTemplate></ItemsControl.Template>
+                <ItemsControl.ItemTemplate><DataTemplate><DockPanel Height="22">
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Margin="5,0"/><TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Foreground="#666" FontSize="12"/>
+                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"/>
+                </DockPanel></DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ScrollViewer x:Name="ToolOutput" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="8,6">
+                <TextBlock x:Name="ToolMessage" TextWrapping="Wrap" LineHeight="21"/>
+              </ScrollViewer>
+              <Grid x:Name="NetworkDisplay" Margin="8,4" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition/><RowDefinition Height="22"/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock x:Name="ToolRate" VerticalAlignment="Center"/>
+                <local:SampleChart x:Name="ToolTraffic" Grid.Row="1" ClipToBounds="True"/>
+                <TextBlock x:Name="ToolDelay" VerticalAlignment="Center" Grid.Row="2"/>
+                <local:SampleChart x:Name="ToolLatency" Grid.Row="3" ClipToBounds="True"/>
+              </Grid>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Popup>
+    <Border x:Name="HomeFooter" Height="24" Grid.Column="2" Grid.Row="2" Background="{StaticResource WorkspaceBandBrush}" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
+      <DockPanel Margin="10,0">
+        <TextBlock DockPanel.Dock="Right" x:Name="InventoryStatus" FontSize="12" Foreground="{StaticResource SecondaryBrush}"
+                   VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <Path DockPanel.Dock="Left" Data="{StaticResource LockIcon}" Style="{StaticResource LineIcon}" Stroke="{StaticResource WorkspaceHintBrush}"
+              Width="12" Height="13" Margin="0,0,7,0"/>
+        <TextBlock x:Name="AppStatus" Text="{loc:Tr Text='配置保存在本机'}" FontSize="12" Foreground="{StaticResource SecondaryBrush}"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

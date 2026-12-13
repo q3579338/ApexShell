@@ -1,0 +1,10 @@
+@font-face { font-family: "DejaVu Sans Mono"; src: url("DejaVuSansMono.ttf") format("truetype"); font-weight: normal; font-style: normal; font-display: swap; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0e1011; }
+body { box-sizing: border-box; padding: 9px 0 0 16px; }
+#control-status {
+    position: fixed; z-index: 10; top: 8px; right: 18px; max-width: min(32em, 75vw);
+    padding: 6px 10px; border-radius: 4px; pointer-events: none; user-select: none;
+    font: 13px/1.5 "Microsoft YaHei UI", sans-serif; color: #f2f7ff; background: #253348f2;
+}
+#terminal { width: 100%; height: 100%; overflow: hidden; }
+.xterm .xterm-viewport { scrollbar-color: #f5f5f5 #0e1011; }

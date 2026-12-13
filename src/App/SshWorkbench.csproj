@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../WindowsPortable.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/workbench.ico</ApplicationIcon>
+    <AssemblyName>ApexShell</AssemblyName>
+    <Product>ApexShell</Product>
+    <PublishSingleFile>false</PublishSingleFile>
+    <Description>ApexShell SSH 与 SFTP 客户端</Description>
+    <Version>0.7.1</Version>
+    <FileVersion>0.7.1.30</FileVersion>
+    <InformationalVersion>0.7.1-r30</InformationalVersion>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <InternalsVisibleTo Include="UiCheck" />
+    <Resource Include="Assets/workbench.ico" />
+    <ProjectReference Include="../Core/SshWorkbench.Core.csproj" />
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <EmbeddedResource Include="Locales/*.json" WithCulture="false" LogicalName="Locales/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Terminal/index.html;Terminal/terminal.js;Terminal/terminal.css;Terminal/DejaVuSansMono.ttf" LogicalName="Terminal/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../node_modules/@xterm/xterm/lib/xterm.js" LogicalName="Terminal/vendor/xterm.js" />
+    <EmbeddedResource Include="../../node_modules/@xterm/xterm/css/xterm.css" LogicalName="Terminal/vendor/xterm.css" />
+    <EmbeddedResource Include="../../node_modules/@xterm/addon-fit/lib/addon-fit.js" LogicalName="Terminal/vendor/addon-fit.js" />
+    <None Include="../../vendor/Xray/xray.exe;../../vendor/Xray/LICENSE.Xray.txt;../../vendor/Xray/SOURCE.Xray.txt"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="LICENSE.AvalonEdit.txt" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Terminal/LICENSE_DEJAVU" LogicalName="Licenses/DejaVu" />
+    <EmbeddedResource Include="../../node_modules/@xterm/xterm/LICENSE" LogicalName="Licenses/xterm" />
+    <EmbeddedResource Include="../../node_modules/@xterm/addon-fit/LICENSE" LogicalName="Licenses/addon-fit" />
+  </ItemGroup>
+  <Target Name="LayoutPortableDistribution" AfterTargets="ComputeFilesToPublish" DependsOnTargets="_GetAppHostPaths"
+          Condition="'$(PublishSingleFile)' != 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <MakeDir Directories="$(IntermediateOutputPath)portable-host" />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(IntermediateOutputPath)portable-host/$(AssemblyName).exe"
+                   AppBinaryName="app/$(AssemblyName).dll"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')" WindowsGraphicalUserInterface="true" />
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish->WithMetadataValue('RelativePath', '$(AssemblyName).exe'))" />
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)">
+        <RelativePath>app/%(ResolvedFileToPublish.RelativePath)</RelativePath>
+      </ResolvedFileToPublish>
+      <ResolvedFileToPublish Include="$(IntermediateOutputPath)portable-host/$(AssemblyName).exe" RelativePath="$(AssemblyName).exe" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

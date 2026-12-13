@@ -1,0 +1,318 @@
+<Window x:Class="SshWorkbench.Desktop.OptionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:SshWorkbench.Desktop"
+        Style="{StaticResource {x:Type Window}}" Title="{loc:Tr 选项}"
+        Width="752" Height="572" MinWidth="560" MinHeight="385"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Window.Resources>
+    <Style x:Key="Category" TargetType="ListBoxItem">
+      <Setter Property="MinHeight" Value="37"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Frame" Background="Transparent" CornerRadius="4" Padding="0,7">
+              <DockPanel>
+                <Border x:Name="Marker" Width="3" Height="18" CornerRadius="1.5" Margin="0,0,11,0"/>
+                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                      Style="{StaticResource LineIcon}" Stroke="{TemplateBinding Foreground}" Margin="0,0,10,0"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="Background" Value="{StaticResource WorkspaceHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource WorkspaceAccentBrush}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter TargetName="Frame" Property="Background" Value="{StaticResource WorkspaceSelectionBrush}"/>
+                <Setter TargetName="Marker" Property="Background" Value="{StaticResource WorkspaceSelectionBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Summary" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+      <Setter Property="Margin" Value="0,5,0,17"/>
+      <Setter Property="Foreground" Value="{StaticResource TertiaryBrush}"/>
+    </Style>
+    <Style x:Key="SectionTitle" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Section" TargetType="Border">
+      <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="Margin" Value="0,14,0,0"/>
+      <Setter Property="Padding" Value="0,14,0,0"/>
+    </Style>
+    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Padding" Value="6,3,0,3"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Picker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="MaxDropDownHeight" Value="288"/>
+      <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+    </Style>
+    <Style x:Key="ShortcutItem" TargetType="ListBoxItem">
+      <Setter Property="MinHeight" Value="29"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Row" Background="#FDFDFD" Padding="0,4">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                <Setter TargetName="Row" Property="Background" Value="#FAFAFA"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{StaticResource WorkspaceHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{StaticResource WorkspaceSelectionBrush}"/>
+                <Setter Property="Foreground" Value="{StaticResource WorkspaceAccentBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid Background="{StaticResource WorkspaceBandBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="166"/>
+      <ColumnDefinition/>
+    </Grid.ColumnDefinitions>
+    <Border Background="White" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="0,0,1,0" Padding="10,16,10,8">
+      <ListBox x:Name="Categories" SelectionChanged="CategoryChanged" ItemContainerStyle="{StaticResource Category}"
+               Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{loc:Tr 选项分类}">
+        <ListBoxItem Content="{loc:Tr 常规}">
+          <ListBoxItem.Tag><Geometry>M2 6 H8 M14 6 H22 M2 18 H13 M19 18 H22 M14 6 A3 3 0 1 1 8 6 A3 3 0 1 1 14 6 M19 18 A3 3 0 1 1 13 18 A3 3 0 1 1 19 18</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+        <ListBoxItem Content="{loc:Tr 终端}" Tag="{StaticResource TerminalIcon}"/>
+        <ListBoxItem Content="{loc:Tr 鼠标}">
+          <ListBoxItem.Tag><Geometry>M5 9 A7 7 0 0 1 19 9 V15 A7 7 0 0 1 5 15 Z M5 10 H19 M12 2 V10</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+        <ListBoxItem Content="{loc:Tr 快捷键}">
+          <ListBoxItem.Tag><Geometry>M3 5 H21 Q23 5 23 7 V17 Q23 19 21 19 H3 Q1 19 1 17 V7 Q1 5 3 5 Z M5 9 H6 M9 9 H10 M14 9 H15 M18 9 H19 M5 12 H6 M9 12 H10 M14 12 H15 M18 12 H19 M8 15 H16</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+        <ListBoxItem Content="{loc:Tr 配色}" Margin="0,15,0,1">
+          <ListBoxItem.Tag><Geometry>M12 2 A10 10 0 1 0 12 22 C17 22 11 16 16 16 H18 C25 16 22 2 12 2 Z M6 12 H7 M8 7 H9 M13 6 H14 M17 10 H18</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+        <ListBoxItem Content="{loc:Tr 背景图片}">
+          <ListBoxItem.Tag><Geometry>M4 3 H20 Q22 3 22 5 V19 Q22 21 20 21 H4 Q2 21 2 19 V5 Q2 3 4 3 Z M2 18 L8 12 12 16 17 10 22 15 M10 8 A2 2 0 1 0 6 8 A2 2 0 1 0 10 8</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+        <ListBoxItem Content="{loc:Tr 字体}">
+          <ListBoxItem.Tag><Geometry>M3 7 V3 H21 V7 M12 3 V21 M8 21 H16</Geometry></ListBoxItem.Tag>
+        </ListBoxItem>
+      </ListBox>
+    </Border>
+
+    <ScrollViewer x:Name="OptionsScroller" Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="23,18,23,18">
+        <TextBlock Text="{Binding SelectedItem.Content, ElementName=Categories}" FontSize="20" FontWeight="SemiBold"/>
+        <Grid x:Name="Pages">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='点「应用」或「确定」切换界面语言。'}"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*" MaxWidth="234"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{loc:Tr 界面语言}" Style="{StaticResource SectionTitle}" Margin="0,0,8,0"/>
+              <ComboBox x:Name="LanguageChoice" Grid.Column="1" Style="{StaticResource Picker}" AutomationProperties.Name="{loc:Tr 界面语言}"/>
+            </Grid>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <TextBlock Text="{loc:Tr 启动与会话}" Style="{StaticResource SectionTitle}"/>
+                <CheckBox x:Name="AtLogin" Content="{loc:Tr Text='登录 Windows 时从此文件夹启动 ApexShell'}"/>
+                <CheckBox x:Name="AutoSelect" Content="{loc:Tr 连接成功后切换到新标签页}"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <TextBlock Text="{loc:Tr 关闭与退出}" Style="{StaticResource SectionTitle}"/>
+                <CheckBox x:Name="CloseToTray" Content="{loc:Tr 关闭窗口时最小化到系统托盘}" ToolTip="{loc:Tr 通过托盘图标恢复窗口或退出}"/>
+                <CheckBox x:Name="ConfirmClose" Content="{loc:Tr Text='退出 ApexShell 前确认'}" ToolTip="{loc:Tr Text='如有未完成的传输，退出前仍会提示。'}"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="MasterSection" Style="{StaticResource Section}">
+              <DockPanel>
+                <Button x:Name="MasterSettings" DockPanel.Dock="Right" Content="{loc:Tr 管理主密码…}" Click="ManageMaster" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <StackPanel>
+                  <TextBlock Text="{loc:Tr 工作区主密码}" Style="{StaticResource SectionTitle}" Margin="0,0,0,3"/>
+                  <TextBlock Text="{loc:Tr Text='在「管理主密码」中保存后立即生效。'}" Style="{StaticResource MutedText}" FontSize="12"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='回滚行数决定了能向上查看多少行输出。'}"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="145"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{loc:Tr 终端回滚行数}" Style="{StaticResource SectionTitle}" Margin="0,0,8,0"/>
+              <ComboBox x:Name="Scrollback" Grid.Column="1" Style="{StaticResource Picker}" AutomationProperties.Name="{loc:Tr 终端回滚行数}"/>
+            </Grid>
+            <CheckBox x:Name="CursorBlink" Content="{loc:Tr 光标闪烁}" Margin="0,8,0,0"/>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <TextBlock Text="{loc:Tr 键盘输入}" Style="{StaticResource SectionTitle}"/>
+                <CheckBox x:Name="ClipboardKeys" Content="{loc:Tr 启用终端复制和粘贴快捷键}"/>
+                <CheckBox x:Name="DoubleCtrl" Content="{loc:Tr Text='连按两次 Ctrl 在命令栏和终端之间切换'}"/>
+                <CheckBox x:Name="AltHistory" Content="{loc:Tr Text='按 Alt 打开命令历史'}"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='以下设置只适用于终端。'}"/>
+            <CheckBox x:Name="CopyOnSelect" Content="{loc:Tr 选中文字时自动复制}"/>
+            <Border Style="{StaticResource Section}">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*" MaxWidth="250"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{loc:Tr 鼠标右键}" Style="{StaticResource SectionTitle}" Margin="0,0,8,12"/>
+                <ComboBox x:Name="RightClick" Grid.Column="1" Style="{StaticResource Picker}" AutomationProperties.Name="{loc:Tr 鼠标右键}" Margin="0,0,0,12"/>
+                <TextBlock Grid.Row="1" Text="{loc:Tr 鼠标中键}" Style="{StaticResource SectionTitle}" Margin="0,0,8,0"/>
+                <ComboBox x:Name="MiddleClick" Grid.Row="1" Grid.Column="1" Style="{StaticResource Picker}" AutomationProperties.Name="{loc:Tr 鼠标中键}"/>
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='双击快捷键，或选中后按 Enter 修改。'}" Margin="0,5,0,12"/>
+            <Border BorderThickness="1" BorderBrush="{StaticResource ControlBorderBrush}" CornerRadius="3" SnapsToDevicePixels="True">
+              <DockPanel>
+                <Border DockPanel.Dock="Top" Background="{StaticResource WorkspaceBandBrush}" Padding="0,6" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
+                  <Grid TextElement.FontWeight="SemiBold">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{loc:Tr 操作}" Margin="12,0"/>
+                    <TextBlock Grid.Column="1" Text="{loc:Tr 按键}" Margin="12,0"/>
+                  </Grid>
+                </Border>
+                <ListBox x:Name="ShortcutTable" AutomationProperties.Name="{loc:Tr 快捷键列表}" BorderThickness="0" Padding="0"
+                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         ItemContainerStyle="{StaticResource ShortcutItem}" VirtualizingPanel.IsVirtualizing="False" AlternationCount="2"
+                         MouseDoubleClick="EditRowDoubleClicked" SelectionChanged="ShortcutSelected" PreviewKeyDown="TableKeyDown">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Name}" Margin="12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Label}" FontFamily="Consolas, Microsoft YaHei UI" Margin="12,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+            <DockPanel Margin="0,10,0,0">
+              <Button x:Name="ModifyShortcut" DockPanel.Dock="Right" Content="{loc:Tr 修改…}" Click="EditShortcut" MinWidth="80" IsEnabled="False" Margin="10,0,0,0"/>
+              <TextBlock Text="{loc:Tr Text='按 Alt + 1 至 9 切换到对应标签。'}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+            </DockPanel>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='更改终端的背景、文字和光标颜色。'}"/>
+            <TextBlock Text="{loc:Tr 终端配色}" Style="{StaticResource SectionTitle}"/>
+            <ComboBox x:Name="Themes" Style="{StaticResource Picker}" SelectionChanged="PreviewChanged" AutomationProperties.Name="{loc:Tr 终端配色}"/>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='支持本机上的 PNG 和 JPEG 图片，最大 8 MiB。'}"/>
+            <TextBlock Text="{loc:Tr 本机背景图片}" Style="{StaticResource SectionTitle}"/>
+            <Grid>
+              <TextBox x:Name="ImagePath" IsReadOnly="True" MinHeight="30" Padding="8,3" AutomationProperties.Name="{loc:Tr 本机背景图片}"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              <TextBlock Text="{loc:Tr 尚未选择图片}" IsHitTestVisible="False" Margin="9,0" VerticalAlignment="Center" Foreground="{StaticResource TertiaryBrush}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=ImagePath}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+            <WrapPanel Margin="0,8,0,0">
+              <Button Content="{loc:Tr 选择图片…}" Click="BrowseImage" Margin="0,0,8,0"/>
+              <Button x:Name="RemoveImage" Content="{loc:Tr 移除图片}" Click="ClearImage"/>
+            </WrapPanel>
+            <DockPanel Margin="0,16,0,0">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=ImageAlpha, StringFormat={}{0:0}%}" FontWeight="SemiBold"/>
+              <TextBlock Text="{loc:Tr 图片可见度}" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+            <Slider x:Name="ImageAlpha" Minimum="5" Maximum="60" TickFrequency="5" IsSnapToTickEnabled="True"
+                    ValueChanged="PreviewChanged" AutomationProperties.Name="{loc:Tr 图片可见度}"/>
+          </StackPanel>
+
+          <StackPanel Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Summary}" Text="{loc:Tr Text='等宽字体能让表格和代码对齐。'}"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="96"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,12,0">
+                <TextBlock Text="{loc:Tr 终端字体}" Style="{StaticResource SectionTitle}"/>
+                <ComboBox x:Name="FontChoice" Style="{StaticResource Picker}" SelectionChanged="PreviewChanged" AutomationProperties.Name="{loc:Tr 终端字体}"
+                          ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="{loc:Tr 字号}" Style="{StaticResource SectionTitle}"/>
+                <ComboBox x:Name="SizeChoice" Style="{StaticResource Picker}" SelectionChanged="PreviewChanged" AutomationProperties.Name="{loc:Tr 字号}"/>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Grid>
+
+        <Border x:Name="Swatch" Style="{StaticResource Section}" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="{loc:Tr 终端预览}" Style="{StaticResource SectionTitle}" Margin="0,0,0,9"/>
+            <Border BorderThickness="1" BorderBrush="{StaticResource ControlBorderBrush}">
+              <Grid x:Name="PreviewSurface" MinHeight="112" ClipToBounds="True">
+                <Canvas>
+                  <Image x:Name="SwatchImage" Stretch="UniformToFill" Width="{Binding ActualWidth, ElementName=PreviewSurface}" Height="{Binding ActualHeight, ElementName=PreviewSurface}"/>
+                </Canvas>
+                <TextBlock x:Name="Sample" Margin="15,13" TextWrapping="Wrap" VerticalAlignment="Center" TextOptions.TextFormattingMode="Ideal">
+                  <Run x:Name="Prompt" Text="user@server"/><Run Text=":~$ ls"/><LineBreak/>
+                  <Run x:Name="FolderSample" Text="logs/  "/><Run Text="{loc:Tr 备份目录}"/><Run Text="  012345.log"/><LineBreak/>
+                  <Run x:Name="NextPrompt" Text="user@server"/><Run Text=":~$ "/><Run x:Name="CursorSample" Text="▌"/>
+                </TextBlock>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0" Padding="16,12" Background="{StaticResource WorkspaceBandBrush}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="OkButton" MinWidth="82" Content="{loc:Tr 确定}" Click="SaveClicked" IsDefault="True"/>
+          <Button MinWidth="82" Content="{loc:Tr 取消}" Margin="8,0" IsCancel="True"/>
+          <Button x:Name="ApplyButton" MinWidth="82" Content="{loc:Tr 应用}" Click="SaveClicked"/>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="70" VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock x:Name="Error" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

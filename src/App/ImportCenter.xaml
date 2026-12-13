@@ -1,0 +1,67 @@
+<Window x:ClassModifier="internal" x:Class="SshWorkbench.Desktop.ImportCenter" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:loc="clr-namespace:SshWorkbench.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="{loc:Tr Text='导入中心'}" Background="#F4F5F6"
+    WindowStartupLocation="CenterOwner" Width="936" Height="540" MinWidth="660" MinHeight="440" ShowInTaskbar="False">
+  <Border Padding="10" Background="#F4F5F6">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="146"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <DockPanel>
+    <Button DockPanel.Dock="Top" Content="{loc:Tr Text='ApexShell 备份…'}" Click="RestoreClicked" Margin="0,0,0,6"
+            ToolTip="{loc:Tr Text='导入 .apexbak 备份，恢复完整工作区'}" IsEnabled="{Binding IsEnabled,ElementName=Sources}"/>
+    <ListBox x:Name="Sources" AutomationProperties.Name="{loc:Tr Text='来源'}" Background="White" BorderBrush="#C6C9CD" SelectionChanged="SourceChanged">
+      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="10,8"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      </Style></ListBox.ItemContainerStyle>
+    </ListBox>
+    </DockPanel>
+    <Grid Grid.Column="2">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+        <RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,7"/>
+      <TextBlock x:Name="Help" Grid.Row="1" TextWrapping="Wrap" Foreground="#344658" Margin="0,0,0,9"/>
+      <DockPanel Grid.Row="2" LastChildFill="True" Margin="0,0,0,9">
+        <Button x:Name="TemplateFile" DockPanel.Dock="Right" Content="{loc:Tr Text='保存模板'}" Click="SaveTemplate" Margin="6,0,0,0"/>
+        <Button x:Name="Folder" DockPanel.Dock="Right" Content="{loc:Tr Text='选择文件夹…'}" Click="ChooseFolder" Margin="6,0,0,0"/>
+        <Button x:Name="File" DockPanel.Dock="Right" Content="{loc:Tr Text='选择文件…'}" Click="ChooseFile" Margin="6,0,0,0"/>
+        <TextBox x:Name="PathBox" IsReadOnly="True" AutomationProperties.Name="{loc:Tr Text='已选路径'}" VerticalContentAlignment="Center"
+                 ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+      <Border Grid.Row="3" Background="White" BorderBrush="#C6C9CD" BorderThickness="1">
+        <Grid>
+          <DataGrid x:Name="Candidates" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                    HeadersVisibility="Column" BorderThickness="0" Background="White" RowHeight="25" GridLinesVisibility="Horizontal"
+                    HorizontalGridLinesBrush="#E7EBEF" SelectionMode="Extended" IsReadOnly="True">
+            <DataGrid.Resources>
+              <Style TargetType="TextBlock">
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+              </Style>
+            </DataGrid.Resources>
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Width="38">
+                <DataGridTemplateColumn.Header><CheckBox x:Name="AllRows" IsChecked="True" Click="ToggleAll" ToolTip="{loc:Tr Text='全选或全不选'}"/></DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                  <CheckBox IsChecked="{Binding Include,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" Click="CheckedRow"/>
+                </DataTemplate></DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="{loc:Tr Text='名称'}" Width="*" MinWidth="90" Binding="{Binding Entry.Name}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='地址'}" Width="1.45*" MinWidth="138" Binding="{Binding Entry.Host}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='端口'}" Width="54" Binding="{Binding Entry.Port}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='用户'}" Width="80" Binding="{Binding Entry.User}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='分组'}" Width="88" Binding="{Binding Entry.Folder}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='协议'}" Width="52" Binding="{Binding ProtocolName}"/>
+              <DataGridTextColumn Header="{loc:Tr Text='待处理'}" Width="Auto" MinWidth="86" Binding="{Binding Note}"/>
+            </DataGrid.Columns>
+          </DataGrid>
+          <TextBlock x:Name="Empty" Margin="24" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="#52657A"/>
+        </Grid>
+      </Border>
+      <TextBlock Grid.Row="4" x:Name="Counts" TextWrapping="Wrap" Margin="0,8,0,6" Foreground="#355373"/>
+      <DockPanel Grid.Row="5">
+        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="{loc:Tr Text='导入'}" x:Name="Confirm" Click="Accept" MinWidth="85" Margin="7,0,0,0"/>
+        <Button DockPanel.Dock="Right" Content="{loc:Tr Text='取消'}" IsCancel="True" MinWidth="72"/>
+        <TextBlock Text="{loc:Tr Text='连接只保存在本机，已有连接不会被覆盖。'}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#576474"/>
+      </DockPanel>
+    </Grid>
+  </Grid>
+  </Border>
+</Window>

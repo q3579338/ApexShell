@@ -1,0 +1,47 @@
+<Window xmlns:ae="http://icsharpcode.net/sharpdevelop/avalonedit" x:Class="SshWorkbench.Desktop.RemoteEditorWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:loc="clr-namespace:SshWorkbench.Desktop" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource {x:Type Window}}" Width="890" Height="660" MinWidth="550" MinHeight="320" WindowStartupLocation="CenterOwner" Background="White" Closing="EditorClosing" PreviewKeyDown="HandleKey">
+  <DockPanel Background="White">
+    <Border DockPanel.Dock="Top" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1" Padding="14,9">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" x:Name="Save" Content="{loc:Tr Text='保存到服务器  Ctrl+S'}" Click="SaveClicked" Margin="16,0,0,0"/>
+        <Button DockPanel.Dock="Right" Content="{loc:Tr Text='折叠 / 展开'}" Click="ToggleFolds" Margin="4,0"/>
+        <Button DockPanel.Dock="Right" x:Name="OpenFind" Content="{loc:Tr Text='查找…'}" Click="FindClicked" ToolTip="{loc:Tr Text='Ctrl+F 查找，Ctrl+H 替换'}"/>
+        <TextBlock x:Name="Location" VerticalAlignment="Center" FontFamily="Consolas, Microsoft YaHei UI" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+    <Border x:Name="FindPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="#F5F5F5" Padding="8,4" BorderBrush="#C8C8C8" BorderThickness="0,0,0,1">
+      <StackPanel>
+        <WrapPanel VerticalAlignment="Center">
+          <TextBlock Text="{loc:Tr Text='查找'}" VerticalAlignment="Center" Margin="4,0,6,0"/>
+          <TextBox x:Name="Needle" Width="165" MinHeight="24" Padding="4,1" AutomationProperties.Name="{loc:Tr Text='查找文本'}"/>
+          <Button Content="{loc:Tr Text='上一个'}" Margin="5,0,0,0" Click="PreviousMatch"/><Button x:Name="NextMatchButton" Content="{loc:Tr Text='下一个'}" Margin="3,0" Click="NextMatch"/>
+          <CheckBox x:Name="MatchCase" Content="{loc:Tr Text='区分大小写'}" VerticalAlignment="Center" Margin="4,0"/>
+          <Button x:Name="ShowReplace" Content="{loc:Tr Text='替换…'}" Margin="4,0" Click="ShowReplaceClicked"/>
+          <Button Content="{loc:Tr Text='关闭'}" Click="HideFindClicked"/>
+        </WrapPanel>
+        <WrapPanel x:Name="ReplacePanel" Visibility="Collapsed" Margin="0,4,0,0">
+          <TextBlock Text="{loc:Tr Text='替换'}" VerticalAlignment="Center" Margin="4,0,6,0"/>
+          <TextBox x:Name="Replacement" Width="165" MinHeight="24" Padding="4,1" AutomationProperties.Name="{loc:Tr Text='替换文本'}"/>
+          <Button x:Name="ReplaceOne" Content="{loc:Tr Text='替换'}" Margin="5,0,0,0" Click="ReplaceClicked"/><Button x:Name="ReplaceEvery" Content="{loc:Tr Text='全部替换'}" Margin="3,0" Click="ReplaceAllClicked"/>
+        </WrapPanel>
+        <TextBlock x:Name="FindFeedback" Foreground="#536371" Margin="4,2" TextWrapping="Wrap"/>
+      </StackPanel>
+    </Border>
+    <DockPanel DockPanel.Dock="Bottom" Margin="14,8">
+      <TextBlock x:Name="Position" DockPanel.Dock="Right" Style="{StaticResource MutedText}" Margin="12,0,0,0"/>
+      <TextBlock x:Name="Status" Text="{loc:Tr Text='仅在保存时上传'}" TextWrapping="Wrap" Foreground="{StaticResource SecondaryBrush}"/>
+    </DockPanel>
+    <ae:TextEditor x:Name="Editor" ShowLineNumbers="True" FontFamily="Consolas, Microsoft YaHei UI" FontSize="15" Padding="14,10" VerticalContentAlignment="Top"
+      WordWrap="False" BorderThickness="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+      TextChanged="TextChanged" AutomationProperties.Name="{loc:Tr Text='远程文件内容'}">
+      <ae:TextEditor.ContextMenu><ContextMenu>
+        <MenuItem Header="{loc:Tr Text='撤销'}" Command="Undo"/><MenuItem Header="{loc:Tr Text='重做'}" Command="Redo"/><Separator/>
+        <MenuItem Header="{loc:Tr Text='剪切'}" Command="Cut"/><MenuItem Header="{loc:Tr Text='复制'}" Command="Copy"/><MenuItem Header="{loc:Tr Text='粘贴'}" Command="Paste"/>
+        <MenuItem Header="{loc:Tr Text='全选'}" Command="SelectAll"/><Separator/>
+        <MenuItem Header="{loc:Tr Text='查找'}" InputGestureText="Ctrl+F" Click="FindClicked"/>
+        <MenuItem Header="{loc:Tr Text='替换'}" InputGestureText="Ctrl+H" Click="ShowReplaceClicked"/>
+        <MenuItem Header="{loc:Tr Text='折叠 / 展开'}" Click="ToggleFolds"/>
+      </ContextMenu></ae:TextEditor.ContextMenu>
+    </ae:TextEditor>
+  </DockPanel>
+</Window>
