@@ -105,7 +105,7 @@ internal static partial class Program
         {
             ToggleProxy(w);
             Capture(w, Path.Combine(destination, "rdp-inline-new.png"));
-            if (!w.Password.IsVisible || !w.KeepHint.IsVisible || !w.RdpNodeInfo.IsVisible)
+            if (!w.Password.IsVisible || !w.KeepHint.IsVisible || !w.RdpNodeInfo.IsVisible || !w.SavedPasswordDots.IsVisible)
                 throw new Exception("Turning on VLESS hid saved password status.");
             var picker = Visuals<ComboBox>(w.InlineProxy).Single(c => c.Name == "VlessNodePicker");
             picker.SelectedItem = node.Name;
@@ -135,7 +135,7 @@ internal static partial class Program
             ToggleProxy(w);
             w.Password.Password = replacement;
             ToggleProxy(w);
-            if (!w.Password.IsVisible || w.Password.Password != replacement) throw new Exception("RDP proxy lost typed input.");
+            if (!w.Password.IsVisible || w.SavedPasswordDots.IsVisible || w.Password.Password != replacement) throw new Exception("RDP proxy lost typed input.");
         });
         if (credentials.Read(viaNode) != replacement || viaNode.Route != node.Route)
             throw new Exception("RDP proxy did not retain the new workspace password.");
@@ -155,7 +155,7 @@ internal static partial class Program
         Console.WriteLine("PASS RDP editor selects, retains and clears shared VLESS while preserving the workspace password.");
         var unchanged = await Save(profile, w =>
         {
-            if (!w.KeepHint.IsVisible) throw new Exception("Missing RDP blank-password retention hint.");
+            if (!w.KeepHint.IsVisible || !w.SavedPasswordDots.IsVisible) throw new Exception("Missing RDP blank-password retention hint.");
         });
         if (unchanged != profile || credentials.Read(unchanged) != first)
             throw new Exception("A blank edit changed the RDP profile or password.");
@@ -173,7 +173,7 @@ internal static partial class Program
                 throw new Exception("Missing RDP password removal control.");
             w.Password.Password = first;
             w.ClearRdpPassword.IsChecked = true;
-            if (w.Password.IsEnabled || w.Password.Password.Length != 0)
+            if (w.SavedPasswordDots.IsVisible || w.Password.IsEnabled || w.Password.Password.Length != 0)
                 throw new Exception("Clearing a saved password retained a conflicting draft.");
         });
         if (credentials.Read(profile) != null) throw new Exception("Clearing the RDP password left a credential behind.");

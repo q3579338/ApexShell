@@ -10,7 +10,7 @@ $Bootstrapper = (Resolve-Path -LiteralPath $Bootstrapper).Path
 $Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output file.' }
 $zipHash = (Get-FileHash -LiteralPath $Zip).Hash
-if ($zipHash -ne 'E04BFAC83FF1AC0BB9D4EEF9663EF5D2258AD1A95D4DAE2F7C1F8ED941F08FE8') { throw 'Expected the verified r38 Windows ZIP.' }
+if ($zipHash -ne '2E10250B2C0252E341FF5AD6F1B83DEE2C03F79CDBC4AEEB771C27288C5340E8') { throw 'Expected the verified r39 Windows ZIP.' }
 $sig = Get-AuthenticodeSignature -LiteralPath $Bootstrapper
 if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -ne 'Microsoft Corporation' -or
     (Get-Item -LiteralPath $Bootstrapper).VersionInfo.ProductName -notmatch 'Microsoft Edge') { throw 'Unverified Microsoft WebView2 setup.' }
@@ -25,7 +25,7 @@ try {
 internal static class Package {
     internal const string Portable = "$zipHash";
     internal const string WebView = "$webHash";
-    internal const string Folder = "ApexShell-0.7.1-r38-win-x64";
+    internal const string Folder = "ApexShell-0.7.1-r39-win-x64";
 }
 "@ | Set-Content -LiteralPath $config -Encoding utf8BOM
     & $compiler /nologo /optimize+ /platform:x64 /target:winexe "/out:$Output" "/win32icon:$icon" "/win32manifest:$manifest" /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$Zip,Portable" "/resource:$Bootstrapper,WebView" "$PSScriptRoot\Setup.cs" $config

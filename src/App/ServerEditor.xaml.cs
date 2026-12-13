@@ -93,7 +93,7 @@ internal static partial class Dialogs
         Guid? parent, IReadOnlyList<ServerProfile> hosts, PortableVault? vault = null,
         SshKeySelection? initialKey = null, Func<Window, SshKeySelection?, SshKeySelection?>? selectKey = null,
         IReadOnlyList<SavedVlessNode>? savedNodes = null, Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null,
-        bool hasRdpPassword = false)
+        bool hasSavedPassword = false)
     {
         var w = new ServerEditor { Owner = owner, Title = original == null ? Ui.T("新建连接") : Ui.T("编辑连接") };
         w.Protocol.SelectedIndex = original?.Protocol == ProtocolKind.Rdp ? 1 : 0;
@@ -161,10 +161,11 @@ internal static partial class Dialogs
 
         bool Direct() => network.Mode.SelectedItem is NetworkMode { Kind: RouteKind.Direct };
         bool CanSaveRdpPassword() => vault != null && w.Protocol.SelectedIndex == 1;
-        bool HasSavedRdpPassword() => CanSaveRdpPassword() && hasRdpPassword &&
-            original is { Protocol: ProtocolKind.Rdp } &&
+        bool MatchesSavedPassword(ProtocolKind protocol) => hasSavedPassword &&
+            original is { Authentication: AuthenticationKind.Password } && original.Protocol == protocol &&
             original.Host.Equals(w.Host.Text.Trim().TrimStart('[').TrimEnd(']'), StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(w.Port.Text, out int port) && original.Port == port && original.Username == w.Username.Text.Trim();
+        bool HasSavedRdpPassword() => CanSaveRdpPassword() && MatchesSavedPassword(ProtocolKind.Rdp);
 
         bool PasswordEntered()
         {
@@ -192,13 +193,11 @@ internal static partial class Dialogs
             w.KeyRow.IsEnabled = key;
             bool showPassword = rdp ? CanSaveRdpPassword() : !key;
             bool savedRdp = HasSavedRdpPassword();
-            bool keepSsh = !rdp && !key && original is { Authentication: AuthenticationKind.Password, Protocol: ProtocolKind.Ssh } &&
-                original.Host.Equals(w.Host.Text.Trim(), StringComparison.OrdinalIgnoreCase) && original.Port.ToString() == w.Port.Text &&
-                original.Username == w.Username.Text.Trim();
+            bool keepSsh = !rdp && !key && MatchesSavedPassword(ProtocolKind.Ssh);
             w.PasswordLabel.Visibility = w.Password.Visibility = showPassword ? Visibility.Visible : Visibility.Collapsed;
             w.ClearRdpPassword.Visibility = savedRdp ? Visibility.Visible : Visibility.Collapsed;
             w.Password.IsEnabled = !savedRdp || w.ClearRdpPassword.IsChecked != true;
-            w.KeepHint.Visibility = (keepSsh || savedRdp) && w.Password.IsEnabled && !PasswordEntered()
+            w.SavedPasswordDots.Visibility = w.KeepHint.Visibility = (keepSsh || savedRdp) && w.Password.IsEnabled && !PasswordEntered()
                 ? Visibility.Visible : Visibility.Collapsed;
             if (rdp && w.Categories.SelectedIndex is 1 or 3) w.Categories.SelectedIndex = 0;
         }

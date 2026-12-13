@@ -1,6 +1,6 @@
 # ApexShell
 
-**Windows x64 · 0.7.1 r38**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r38/ApexShell-0.7.1-r38-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r38/ApexShell-0.7.1-r38-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r38)
+**Windows x64 · 0.7.1 r39**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r39)
 
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
@@ -26,8 +26,8 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 支持 Windows 10 / 11 x64。两个版本都带有 .NET 运行时。
 
-- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r38/ApexShell-0.7.1-r38-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
-- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r38/ApexShell-0.7.1-r38-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
+- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r39/ApexShell-0.7.1-r39-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 - **从旧版升级** 请先在旧版通过 **工作区 → 导出配置** 保存加密备份。新版首次启动时选 **从备份导入**。[查看迁移说明](docs/guide.md#备份与恢复)
 
 GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构建说明](docs/build.md)。

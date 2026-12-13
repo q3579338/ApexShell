@@ -31,6 +31,7 @@ internal static partial class Program
         {
             var create = NextDialog<ServerEditor>(owner, "新建连接", w =>
             {
+                if (w.SavedPasswordDots.IsVisible || w.KeepHint.IsVisible) throw new Exception("New SSH showed a saved password.");
                 w.ProfileName.Text = "test";
                 w.Host.Text = "example.invalid";
                 w.Username.Text = "demo";
@@ -73,6 +74,33 @@ internal static partial class Program
             {
                 if (w.Password.Password.Length != 0 || w.Notes.Text != "备注" || w.Exec.IsChecked != false ||
                     w.UseProxy.IsChecked != true) throw new Exception("Editor reload mismatch.");
+                void CheckDots(bool expected)
+                {
+                    w.UpdateLayout();
+                    if (w.SavedPasswordDots.IsVisible != expected || w.KeepHint.IsVisible != expected ||
+                        w.SavedPasswordDots.IsHitTestVisible || w.SavedPasswordDots.Text != "••••••••")
+                        throw new Exception("Wrong SSH saved-password indicator.");
+                }
+                CheckDots(true);
+                Capture(w, Path.Combine(destination, "ssh-saved-password.png"));
+                w.Password.Password = "temporary";
+                CheckDots(false);
+                w.Password.Clear();
+                CheckDots(true);
+                w.Host.Text = "other.invalid";
+                CheckDots(false);
+                w.Host.Text = profile.Host;
+                w.Port.Text = "2200";
+                CheckDots(false);
+                w.Port.Text = "22";
+                w.Username.Text = "other";
+                CheckDots(false);
+                w.Username.Text = profile.Username;
+                w.Auth.SelectedIndex = 1;
+                CheckDots(false);
+                w.Auth.SelectedIndex = 0;
+                CheckDots(true);
+                if (w.Password.Password.Length != 0) throw new Exception("Decorative dots populated the SSH input.");
                 w.Notes.Text = "changed";
                 Press(w.Accept);
                 if (w.IsVisible) throw new Exception("Edit failed: " + w.Error.Text);
@@ -82,6 +110,27 @@ internal static partial class Program
             var after = store.Load().Servers.Single();
             if (after.Route != profile.Route || after.Notes != "changed" || credentials.Read(after) != secret)
                 throw new Exception("Editing cleared prior credential or VLESS node.");
+            var replacement = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var replace = NextDialog<ServerEditor>(owner, "编辑连接", w =>
+            {
+                w.Password.Password = replacement;
+                if (w.SavedPasswordDots.IsVisible || w.KeepHint.IsVisible)
+                    throw new Exception("Saved hint obscured the new password.");
+                Press(w.Accept);
+            });
+            typeof(MainWindow).GetMethod("EditServer", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(owner, [after]);
+            await replace;
+            after = store.Load().Servers.Single();
+            if (credentials.Read(after) != replacement) throw new Exception("SSH replacement was not saved.");
+            var reopen = NextDialog<ServerEditor>(owner, "编辑连接", w =>
+            {
+                if (!w.SavedPasswordDots.IsVisible || !w.KeepHint.IsVisible || w.Password.Password.Length != 0)
+                    throw new Exception("SSH replacement did not reopen with an empty input and saved hint.");
+                w.Close();
+            });
+            typeof(MainWindow).GetMethod("EditServer", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(owner, [after]);
+            await reopen;
+            Console.WriteLine("PASS SSH replacement saved and reopened with decorative dots only.");
             foreach (int protocol in new[] { 1, 0 })
             {
                 var change = NextDialog<ServerEditor>(owner, "编辑连接", w =>
@@ -96,6 +145,16 @@ internal static partial class Program
                 await change;
                 after = store.Load().Servers.Single();
             }
+            var noPassword = after with { Id = Guid.NewGuid(), Name = "Imported without password" };
+            var verifyEmpty = NextDialog<ServerEditor>(owner, Ui.T("编辑连接"), w =>
+            {
+                if (w.SavedPasswordDots.IsVisible || w.KeepHint.IsVisible || w.Password.Password.Length != 0)
+                    throw new Exception("Unsaved SSH password indicated as saved.");
+                w.Close();
+            });
+            typeof(MainWindow).GetMethod("EditServer", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(owner, [noPassword]);
+            await verifyEmpty;
+            Console.WriteLine("PASS SSH saved password indicator, no credential, endpoint, account, authentication, typed replacement and empty save.");
             if (after.Protocol != ProtocolKind.Ssh || credentials.Read(after) != secret)
                 throw new Exception("RDP conversion removed newly saved SSH password.");
             Console.WriteLine("PASS RDP to SSH on an unchanged custom port preserved the newly saved password.");

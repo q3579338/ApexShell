@@ -437,11 +437,11 @@ public partial class MainWindow : Window
     private void EditServer(ServerProfile? previous)
     {
         if (importing) { AppStatus.Text = Ui.T("正在导入连接，请稍候。"); return; }
-        bool hasRdpPassword;
+        bool hasSavedPassword;
         try
         {
-            hasRdpPassword = previous?.Protocol == ProtocolKind.Rdp && credentials is PortableCredentials portable &&
-                portable.HasPassword(previous);
+            hasSavedPassword = previous is { Authentication: AuthenticationKind.Password } &&
+                credentials is PortableCredentials portable && portable.HasPassword(previous);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
         {
@@ -463,7 +463,7 @@ public partial class MainWindow : Window
         }
         var edit = Dialogs.EditServer(DialogOwner, previous, GroupChoices(), SelectedGroup, workspace.Servers, store.Vault,
             CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id),
-            savedNodes: workspace.VlessNodes, manageNodes: ManageNodes, hasRdpPassword: hasRdpPassword);
+            savedNodes: workspace.VlessNodes, manageNodes: ManageNodes, hasSavedPassword: hasSavedPassword);
         if (edit is null) return;
         var updated = edit.Profile;
         var next = workspace.Copy();
@@ -485,7 +485,7 @@ public partial class MainWindow : Window
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or ArgumentException or System.Security.Cryptography.CryptographicException)
             { ShowError(Ui.T("连接已保存，密码未能保存"), ex); return; }
         }
-        if (previous == null || (previous.Protocol == ProtocolKind.Rdp && !hasRdpPassword)) return;
+        if (previous == null || (previous.Protocol == ProtocolKind.Rdp && !hasSavedPassword)) return;
         if (!edit.ClearRdpPassword && previous.Host.Equals(updated.Host, StringComparison.OrdinalIgnoreCase) &&
             previous.Port == updated.Port && previous.Protocol == updated.Protocol && previous.Username == updated.Username &&
             (updated.Protocol == ProtocolKind.Rdp || (previous.Authentication == updated.Authentication &&

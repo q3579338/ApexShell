@@ -94,6 +94,10 @@
               <Label x:Name="PasswordLabel" Content="{loc:Tr Text='密码:'}" Grid.Row="2" Target="{Binding ElementName=Password}" IsEnabled="{Binding IsEnabled,ElementName=Password}"/>
               <PasswordBox x:Name="Password" Grid.Row="2" Grid.Column="1" Margin="0,2,0,3" BorderBrush="#C2C2C2" AutomationProperties.Name="{loc:Tr Text='登录密码'}"
                            ToolTip="{loc:Tr Text='密码会加密保存。同一服务器和账号下，留空可保留原密码。'}"/>
+              <!-- Decorative only. The password input stays empty until the user types. -->
+              <TextBlock x:Name="SavedPasswordDots" Grid.Row="2" Grid.Column="1" Text="••••••••"
+                         Visibility="Collapsed" IsHitTestVisible="False" Focusable="False" VerticalAlignment="Center"
+                         Margin="9,0,6,1" Foreground="#353535" FontFamily="Segoe UI" FontSize="14"/>
               <TextBlock x:Name="KeepHint" TextWrapping="Wrap" Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="11" Foreground="#626262" Text="{loc:Tr Text='留空保留原密码'}"/>
               <Label x:Name="KeyLabel" Content="{loc:Tr Text='私钥:'}" Grid.Row="3" Target="{Binding ElementName=KeyPath}" IsEnabled="{Binding IsEnabled,ElementName=KeyPath}"/>
               <DockPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="KeyRow" Margin="0,3,0,3">
