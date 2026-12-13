@@ -38,6 +38,25 @@ internal sealed class VlessNode
         { throw new ArgumentException(Ui.T("当前 Windows 用户无法读取这个 VLESS 节点，请在代理设置中重新粘贴链接。")); }
     }
 
+    private static Dictionary<string, string> ReadOptions(Uri uri)
+    {
+        var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            var key = Uri.UnescapeDataString(parts[0]);
+            var content = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : "";
+            if (!query.TryAdd(key, content) || content.Any(char.IsControl)) throw new ArgumentException(Ui.T("节点参数重复或含有无效字符。"));
+        }
+        return query;
+    }
+
+    internal VlessForm ForEditing()
+    {
+        var uri = new Uri(link);
+        return new VlessForm(Host, Port, Uri.UnescapeDataString(uri.UserInfo), ReadOptions(uri));
+    }
+
     internal static VlessNode Parse(string value)
     {
         var link = value.Trim();
@@ -50,14 +69,7 @@ internal sealed class VlessNode
         if (string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) || id.Contains(':') ||
             (!Guid.TryParseExact(id, "D", out _) && Encoding.UTF8.GetByteCount(id) > 30))
             throw new ArgumentException(Ui.T("VLESS 节点的用户标识无效。"));
-        var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = pair.Split('=', 2);
-            var key = Uri.UnescapeDataString(parts[0]);
-            var content = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : "";
-            if (!query.TryAdd(key, content) || content.Any(char.IsControl)) throw new ArgumentException(Ui.T("节点参数重复或含有无效字符。"));
-        }
+        var query = ReadOptions(uri);
         string Take(string key, string fallback = "") => query.Remove(key, out var v) && v.Length > 0 ? v : fallback;
         string network = Take("type", "tcp").ToLowerInvariant();
         string security = Take("security", "none").ToLowerInvariant();

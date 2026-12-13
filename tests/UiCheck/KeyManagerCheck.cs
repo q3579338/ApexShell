@@ -417,8 +417,8 @@ internal static partial class Program
                     throw new Exception("Unexpected VLESS selection.");
                 var createNode = NextDialog<Window>(dialog, "新增 VLESS 节点", prompt =>
                 {
-                    Visuals<TextBox>(prompt).Single().Text = "Demo";
-                    Visuals<PasswordBox>(prompt).Single().Password = $"vless://{Guid.NewGuid()}@node.invalid:443?security=tls";
+                    Visuals<TextBox>(prompt).Single(t => t.Name == "VlessName").Text = "Demo";
+                    Visuals<PasswordBox>(prompt).Single(t => t.Name == "VlessLink").Password = $"vless://{Guid.NewGuid()}@node.invalid:443?security=tls";
                     Press(DialogDefault(prompt));
                     if (prompt.IsVisible) throw new Exception("VLESS save failed.");
                 });

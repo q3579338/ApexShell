@@ -2,7 +2,7 @@ namespace SshWorkbench.Core;
 
 // A saved server still carries a complete encrypted route, including for older clients.
 // Sharing uses the exact protected record. Two links to the same endpoint need not be the same node.
-public sealed record SavedVlessNode(string Name, RouteSettings Route)
+public sealed record SavedVlessNode(string Name, RouteSettings Route, string Notes = "")
 {
     public override string ToString() => Name;
 }
@@ -38,6 +38,7 @@ public sealed partial class Workspace
     private void ValidateNode(SavedVlessNode node, SavedVlessNode? previous)
     {
         if (!IsNode(node.Route) || string.IsNullOrWhiteSpace(node.Name) || node.Name.Length > 100 ||
+            node.Notes is null || node.Notes.Length > 1024 || node.Notes.Contains("vless://", StringComparison.OrdinalIgnoreCase) ||
             node.Name.Any(char.IsControl) || node.Name.Contains("vless://", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException(CoreMessages.T("请检查节点名称和分享链接。"));
         if (VlessNodes.Any(n => n != previous && (n.Name.Equals(node.Name, StringComparison.OrdinalIgnoreCase) || n.Route == node.Route)))

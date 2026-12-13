@@ -1,0 +1,22 @@
+{
+  "解析填入": "Fill from link",
+  "粘贴 VLESS 分享链接自动填入，或直接填写下方配置": "Paste a VLESS share link to fill in the settings, or enter them below.",
+  "节点地址": "Node address",
+  "用户标识（UUID）": "User ID (UUID)",
+  "加密方式": "Encryption",
+  "无": "None",
+  "传输方式": "Transport",
+  "安全设置": "Security",
+  "流控（flow）": "Flow",
+  "XHTTP 模式": "XHTTP mode",
+  "服务名称（serviceName）": "Service name (serviceName)",
+  "gRPC 模式": "gRPC mode",
+  "服务器名称（SNI）": "Server name (SNI)",
+  "指纹（fp）": "Fingerprint (fp)",
+  "ALPN（用逗号分隔）": "ALPN (comma-separated)",
+  "公钥（pbk）": "Public key (pbk)",
+  "短 ID（sid）": "Short ID (sid)",
+  "无法读取原配置。可只改名称和备注，或重新粘贴链接或填写配置。": "Unable to read the saved settings. You can edit the name and notes, paste a new link, or enter the settings again.",
+  "请将分享链接粘贴到专用输入框，避免在名称或备注中显示。": "Paste the share link in the link field to keep it out of the name and notes.",
+  "更改节点配置会影响 {0} 条连接（含回收站），下次连接时生效。是否继续？": "This change will affect {0} connections, including deleted ones, the next time they connect. Continue?"
+}

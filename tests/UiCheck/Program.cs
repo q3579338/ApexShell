@@ -98,6 +98,14 @@ internal static partial class Program
             try
             {
                 firstRun.Show();
+                if (Environment.GetEnvironmentVariable("APEXSHELL_VLESS_CHECK") == "1")
+                {
+                    await CheckVlessLibrary(data);
+                    await CheckVlessDetails(data, destination);
+                    firstRun.Close();
+                    app.Shutdown(0);
+                    return;
+                }
                 await Task.Delay(140);
                 VerifyHeading(firstRun, "连接第一台服务器");
                 Capture(firstRun, Path.Combine(destination, "first-run.png"));
@@ -744,6 +752,7 @@ internal static partial class Program
                 CheckBackupDialog(window, data, destination);
                 await CheckServerEditor(data);
                 await CheckVlessLibrary(data);
+                await CheckVlessDetails(data, destination);
                 await CheckOptionalMaster(window, data);
                 if (Environment.GetEnvironmentVariable("WORKBENCH_CHECK_SSH") == "1")
                     await CheckConnectedView(window, data, destination, create, fixtureCredentials);

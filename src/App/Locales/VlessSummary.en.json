@@ -1,0 +1,12 @@
+{
+  "测试延迟": "Test latency",
+  "关联服务器": "Linked servers",
+  "仅测试到节点的 TCP 连接": "TCP connection to the node only",
+  "{0}  ·  {1}（回收站）": "{0}  ·  {1} (deleted)",
+  "暂无关联服务器": "No linked servers",
+  "无 TLS": "No TLS",
+  "无法读取节点，请编辑并重新填写配置。": "Cannot read this node. Edit it to re-enter the settings.",
+  "正在测试…": "Testing…",
+  "连接超时": "Connection timed out",
+  "无法连接到节点": "Could not connect to the node"
+}

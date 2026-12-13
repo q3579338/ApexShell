@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using SshWorkbench.Core;
 
@@ -13,12 +14,12 @@ internal static partial class Dialogs
 
     internal static NetworkChoice? EditNetwork(Window owner, NetworkChoice choice, IReadOnlyList<ServerProfile> hosts,
         PortableVault? vault = null, string? acceleration = null, string? target = null, bool forceRelay = true,
-        IReadOnlyList<SavedVlessNode>? savedNodes = null)
+        IReadOnlyList<SavedVlessNode>? savedNodes = null, Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null)
     {
         var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
         var dialog = Create(owner, acceleration ?? Ui.T("网络与端口转发"), panel, 520);
         if (target != null) panel.Children.Add(Hint(Ui.F($"目标  {target}    ·    更改只对新连接生效，现有会话仍用原线路。"), "SecondaryBrush"));
-        var fields = BuildNetwork(dialog, panel, panel, choice, hosts, vault, savedNodes, acceleration != null && forceRelay);
+        var fields = BuildNetwork(dialog, panel, panel, choice, hosts, vault, savedNodes, acceleration != null && forceRelay, manageNodes);
         var error = Hint("", "DangerBrush");
         panel.Children.Add(error);
         NetworkChoice? result = null;
@@ -34,7 +35,8 @@ internal static partial class Dialogs
     private sealed record NetworkFields(ComboBox Mode, PasswordBox Link, Func<NetworkChoice> Read);
 
     private static NetworkFields BuildNetwork(Window dialog, StackPanel panel, StackPanel tunnels, NetworkChoice choice,
-        IReadOnlyList<ServerProfile> hosts, PortableVault? vault, IReadOnlyList<SavedVlessNode>? savedNodes, bool forceRelay = false)
+        IReadOnlyList<ServerProfile> hosts, PortableVault? vault, IReadOnlyList<SavedVlessNode>? savedNodes, bool forceRelay = false,
+        Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null)
     {
         var mode = new ComboBox
         {
@@ -63,33 +65,64 @@ internal static partial class Dialogs
         if (hosts.Count == 0) jumpBox.Children.Add(Hint(Ui.T("请先保存一条可直接登录的 SSH 连接。"), "WarningBrush"));
         panel.Children.Add(jumpBox);
         var nodeBox = new StackPanel();
-        var nodes = (savedNodes ?? []).Where(n => n is { Route.Kind: RouteKind.Vless } &&
-            !string.IsNullOrWhiteSpace(n.Name) && !n.Name.Contains("vless://", StringComparison.OrdinalIgnoreCase)).ToList();
-        if (choice.Route is { Kind: RouteKind.Vless } current && !nodes.Any(n => n.Route == current))
-        {
-            string hostLabel = current.Host.Contains(':') ? $"[{current.Host}]" : current.Host;
-            nodes.Add(new(Ui.F($"当前节点 · {hostLabel}:{current.Port}"), current));
-        }
-        var picker = new ComboBox
-        {
-            Name = "VlessNodePicker",
-            ItemsSource = nodes.Select(n => n.Name).Prepend(Ui.T("粘贴新链接")).ToArray(),
-            SelectedIndex = nodes.FindIndex(n => n.Route == choice.Route) + 1,
-            IsEnabled = nodes.Count > 0
-        };
-        AddField(nodeBox, Ui.T("选择 VLESS 节点"), picker);
+        var nodes = new List<SavedVlessNode>();
+        var picker = new ComboBox { Name = "VlessNodePicker" };
+        var pickerRow = new Grid();
+        pickerRow.ColumnDefinitions.Add(new ColumnDefinition());
+        pickerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        pickerRow.Children.Add(picker);
+        var pickerLabel = Ui.T("选择 VLESS 节点");
+        AutomationProperties.SetName(picker, pickerLabel);
+        AddField(nodeBox, pickerLabel, pickerRow);
         var nodeLink = new PasswordBox { MaxLength = 16384 };
         AddField(nodeBox, Ui.T("VLESS 分享链接"), nodeLink);
+        var pasteHint = Ui.T("粘贴 vless:// 分享链接。保存后，其他连接可以直接选择这个节点。");
+        var nodeHint = Hint(pasteHint, "SecondaryBrush");
+        nodeBox.Children.Add(nodeHint);
+        SavedVlessNode? SelectedNode() => picker.SelectedIndex > 0 ? nodes[picker.SelectedIndex - 1] : null;
+        bool reloading = false;
+        void ReloadNodes(IReadOnlyList<SavedVlessNode>? source, RouteSettings? selected)
+        {
+            nodes = (source ?? []).Where(n => n is { Route.Kind: RouteKind.Vless } &&
+                !string.IsNullOrWhiteSpace(n.Name) && !n.Name.Contains("vless://", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (selected is { Kind: RouteKind.Vless } current && !nodes.Any(n => n.Route == current))
+            {
+                string hostLabel = current.Host.Contains(':') ? $"[{current.Host}]" : current.Host;
+                nodes.Add(new(Ui.F($"当前节点 · {hostLabel}:{current.Port}"), current));
+            }
+            reloading = true;
+            try
+            {
+                picker.ItemsSource = nodes.Select(n => n.Name).Prepend(Ui.T("粘贴新链接")).ToArray();
+                picker.SelectedIndex = nodes.FindIndex(n => n.Route == selected) + 1;
+            }
+            finally { reloading = false; }
+            picker.IsEnabled = nodes.Count > 0;
+            nodeHint.Text = nodes.Count == 0 ? pasteHint
+                : Ui.T("选择已有节点，无需再填链接。粘贴新链接只更改当前连接，保存后其他连接也可选用。");
+        }
+        ReloadNodes(savedNodes, choice.Route);
+        if (manageNodes != null)
+        {
+            var manage = new Button
+            {
+                Name = "ManageVlessPicker", Content = Ui.T("管理…"), ToolTip = Ui.T("VLESS 节点管理"),
+                Margin = new Thickness(6, 0, 0, 0)
+            };
+            Grid.SetColumn(manage, 1);
+            pickerRow.Children.Add(manage);
+            manage.Click += (_, _) =>
+            {
+                if (manageNodes(dialog, SelectedNode()) is { } update) ReloadNodes(update.Nodes, update.Selected?.Route);
+            };
+        }
         nodeLink.PasswordChanged += (_, _) =>
         {
             if (picker.SelectedIndex <= 0) return;
             using var input = nodeLink.SecurePassword;
             if (input.Length > 0) picker.SelectedIndex = 0;
         };
-        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex > 0) nodeLink.Clear(); };
-        nodeBox.Children.Add(Hint(nodes.Count == 0
-            ? Ui.T("粘贴 vless:// 分享链接。保存后，其他连接可以直接选择这个节点。")
-            : Ui.T("选择已有节点，无需再填链接。粘贴新链接只更改当前连接，保存后其他连接也可选用。"), "SecondaryBrush"));
+        picker.SelectionChanged += (_, _) => { if (!reloading && picker.SelectedIndex > 0) nodeLink.Clear(); };
         panel.Children.Add(nodeBox);
         void Update()
         {
@@ -125,8 +158,7 @@ internal static partial class Dialogs
             }
             else if (kind == RouteKind.Vless)
             {
-                route = picker.SelectedIndex > 0 ? nodes[picker.SelectedIndex - 1].Route
-                    : VlessNode.Parse(nodeLink.Password).Protect(vault);
+                route = SelectedNode()?.Route ?? VlessNode.Parse(nodeLink.Password).Protect(vault);
             }
             else if (kind == RouteKind.TcpRelay)
             {

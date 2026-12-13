@@ -235,7 +235,7 @@ public partial class MainWindow
             !s.RequiresProxy && s.Route is null or { Kind: RouteKind.Direct }).ToArray();
         var choice = Dialogs.EditNetwork(this, new(profile.Route, profile.Forwards), jumps, store.Vault,
             sender == BilateralTool ? Ui.T("双边 TCP 加速") : Ui.T("自定义加速"), profile.Endpoint, forceRelay: sender == BilateralTool,
-            savedNodes: workspace.VlessNodes);
+            savedNodes: workspace.VlessNodes, manageNodes: ManageVlessFromEditor);
         if (choice == null) return;
         var next = workspace.Copy();
         next.Servers[index] = profile with { Route = choice.Route, RequiresProxy = false, Forwards = choice.Rules };

@@ -431,7 +431,7 @@ public partial class MainWindow : Window
         if (importing) { AppStatus.Text = Ui.T("正在导入连接，请稍候。"); return; }
         var edit = Dialogs.EditServer(DialogOwner, previous, GroupChoices(), SelectedGroup, workspace.Servers, store.Vault,
             CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id),
-            savedNodes: workspace.VlessNodes);
+            savedNodes: workspace.VlessNodes, manageNodes: ManageVlessFromEditor);
         if (edit is null) return;
         var updated = edit.Profile;
         var next = workspace.Copy();
