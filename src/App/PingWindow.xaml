@@ -1,0 +1,78 @@
+<Window x:Class="SshWorkbench.Desktop.PingWindow" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="clr-namespace:SshWorkbench.Desktop"
+    Style="{StaticResource {x:Type Window}}" Title="{loc:Tr Text='多地点 Ping'}"
+    WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+    Width="920" Height="466" MinWidth="790" MinHeight="365">
+  <Border Padding="16,12" Background="{Binding Background,RelativeSource={RelativeSource AncestorType=Window}}">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top">
+      <TextBlock Text="{loc:Tr Text='目标服务器'}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      <Button DockPanel.Dock="Right" x:Name="Refresh" Content="{loc:Tr Text='刷新列表'}"
+              Margin="8,0,0,0" Click="RefreshClicked"/>
+      <ComboBox x:Name="Destination" DisplayMemberPath="Label" SelectedValuePath="Id"
+                AutomationProperties.Name="{loc:Tr Text='目标服务器'}" MaxDropDownHeight="340"
+                ToolTip="{Binding SelectedItem.Label,RelativeSource={RelativeSource Self}}"
+                SelectionChanged="DestinationChanged"/>
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource MutedText}" Margin="0,8,0,12"
+               Text="{loc:Tr Text='本机和最多 4 个已勾选的 SSH 会话各发 1 个 ICMP 包，间隔至少 5 秒。各测点直接访问目标，不经过目标的代理或跳板机。'}"/>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="{loc:Tr Text='关闭'}" IsCancel="True" Click="CloseClicked"/>
+      <Button DockPanel.Dock="Right" x:Name="Clear" Content="{loc:Tr Text='清空统计'}" Margin="0,0,8,0" Click="ClearClicked"/>
+      <Button DockPanel.Dock="Right" x:Name="StartPause" Style="{StaticResource PrimaryButton}"
+              MinWidth="88" Margin="0,0,8,0" Click="StartPauseClicked"/>
+      <TextBlock x:Name="Summary" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" FontWeight="SemiBold"/>
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource MutedText}"
+               Text="{loc:Tr Text='延迟单位为 ms。趋势图中，蓝色表示延迟，红色表示未收到回复，灰色表示测点不可用。只有发包后无回复才计为丢包。'}"/>
+    <Border BorderBrush="{StaticResource DividerBrush}" BorderThickness="1">
+      <DataGrid x:Name="Points" RowHeight="46" CanUserReorderColumns="False" CanUserSortColumns="False">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Width="34">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <CheckBox IsChecked="{Binding Selected,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding Name}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="{loc:Tr Text='测点'}" Width="1.4*" MinWidth="128">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" Style="{StaticResource GridLabel}" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Address}" Style="{StaticResource GridLabel}"
+                             FontSize="12" Foreground="{StaticResource TertiaryBrush}"/>
+                </StackPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="{loc:Tr Text='状态'}" Binding="{Binding Status}"
+                              ElementStyle="{StaticResource GridLabel}" Width="1.1*" MinWidth="132"/>
+          <DataGridTextColumn Header="{loc:Tr Text='当前'}" Binding="{Binding Current}" ElementStyle="{StaticResource MonoLabel}" Width="62"/>
+          <DataGridTextColumn Header="{loc:Tr Text='最小'}" Binding="{Binding Minimum}" ElementStyle="{StaticResource MonoLabel}" Width="62"/>
+          <DataGridTextColumn Header="{loc:Tr Text='平均'}" Binding="{Binding Average}" ElementStyle="{StaticResource MonoLabel}" Width="62"/>
+          <DataGridTextColumn Header="{loc:Tr Text='最大'}" Binding="{Binding Maximum}" ElementStyle="{StaticResource MonoLabel}" Width="62"/>
+          <DataGridTemplateColumn Header="{loc:Tr Text='丢包'}" Width="64">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Loss}" ToolTip="{Binding Counts}" Style="{StaticResource MonoLabel}"/>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="{loc:Tr Text='近 30 次'}" Width="*" MinWidth="116">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <Image Source="{Binding Trend}" Height="27" Stretch="Fill" ToolTip="{Binding Counts}"/>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+  </DockPanel>
+  </Border>
+</Window>

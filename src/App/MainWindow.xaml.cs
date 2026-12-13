@@ -213,6 +213,9 @@ public partial class MainWindow : Window
         return false;
     }
 
+    private void AboutClicked(object sender, RoutedEventArgs e) =>
+        new AboutWindow { Owner = this }.ShowDialog();
+
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && pressedTab is not null)

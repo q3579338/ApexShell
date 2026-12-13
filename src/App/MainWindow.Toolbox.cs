@@ -26,6 +26,7 @@ public partial class MainWindow
     private readonly DispatcherTimer networkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private CancellationTokenSource? testingSpeed;
     private CancellationTokenSource? tracingRoute;
+    private PingWindow? pingWindow;
     private Target? TargetSession => ToolSessions.SelectedItem as Target;
 
     private void ToolboxClicked(object sender, RoutedEventArgs e)
@@ -91,6 +92,42 @@ public partial class MainWindow
         var trace = tracingRoute;
         tracingRoute = null;
         trace?.Cancel();
+    }
+
+    private void PingClicked(object sender, RoutedEventArgs e)
+    {
+        if (exiting || ImportBusy()) return;
+        var preferred = TargetSession?.Tab.Pane.Profile.Id ?? (ConnectionGrid.SelectedItem as ConnectionRow)?.Server.Id;
+        ToolsPopup.IsOpen = false;
+        if (group.Windows.Select(w => w.pingWindow).OfType<PingWindow>().FirstOrDefault() is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            if (ShowActivated) open.Activate();
+            return;
+        }
+        pingWindow = new PingWindow(this, preferred);
+        pingWindow.Closed += (_, _) => pingWindow = null;
+        pingWindow.Show();
+    }
+
+    internal PingTarget[] PingTargets() => workspace.Servers
+        .Select(s => new PingTarget(s.Id, s.Name, s.Host)).ToArray();
+
+    internal bool HasPingTarget(PingTarget target) =>
+        workspace.Servers.Any(s => s.Id == target.Id && s.Host == target.Host);
+
+    internal PingSource[] PingSources()
+    {
+        var sources = new List<PingSource> { new(null, "", "", () => null, PingProbe.LocalAsync) };
+        foreach (var item in CommandSessions().DistinctBy(t => t.Pane))
+        {
+            if (item.Pane.ActiveShell is not { } shell) continue;
+            var profile = item.Pane.Profile;
+            var label = $"{item.WindowNumber} / {(item.Tab < 0 ? "↗" : "")}{Math.Abs(item.Tab)} · {profile.Name}";
+            // Bind to this exact connection. Reconnecting a tab requires a fresh selection.
+            sources.Add(new(shell, label, profile.Endpoint, () => shell.PingBlocked, shell.PingAsync));
+        }
+        return sources.ToArray();
     }
 
     private SessionTab? GetToolTarget()

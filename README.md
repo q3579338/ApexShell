@@ -1,12 +1,18 @@
 # ApexShell
 
-**Windows x64 · 0.7.1 r41**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r41/ApexShell-0.7.1-r41-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r41/ApexShell-0.7.1-r41-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r41)
+**Windows x64 · 0.8.0**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)
 
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
 熟悉 FinalShell 的用户可以沿用原来的操作习惯。左侧查看服务器负载、进程和网络流量，顶部切换 SSH 标签，底部打开 SFTP 文件管理器或快捷命令。连接管理器保留了分组、右键菜单和常用快捷键。
 
-**ApexShell 新增了哪些功能？**
+**0.8.0 新功能**
+
+- **[终端收发文件](docs/guide.md#终端收发文件)**。输入 `rz` 选择本地文件上传，输入 `sz 文件名` 下载。远端没有相应命令时，可用文件面板里的 SFTP。
+- **[多地点 Ping](docs/guide.md#多地点-ping)**。在工具箱里选择一台服务器，对比本机和最多 4 个 SSH 会话到它的延迟与丢包率。
+- **关于 ApexShell**。点右上角主菜单，打开 **关于 ApexShell**，查看正在运行的版本，或直接访问 GitHub 仓库和发布页。
+
+**多机管理**
 
 - **共享 VLESS 节点**。SSH 和 Windows 远程桌面可以混合多选，共用一个节点。可以逐项编辑配置、查看关联服务器、测试 TCP 延迟。[查看操作步骤](docs/guide.md#多台服务器共用-vless-节点)
 - **跨窗口搜索**。在所有打开的终端里查找报错，双击结果跳回对应标签。
@@ -26,8 +32,8 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 支持 Windows 10 / 11 x64。两个版本都带有 .NET 运行时。
 
-- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r41/ApexShell-0.7.1-r41-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
-- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r41/ApexShell-0.7.1-r41-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
+- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 - **从旧版升级** 请先在旧版通过 **工作区 → 导出配置** 保存加密备份。新版首次启动时选 **从备份导入**。[查看迁移说明](docs/guide.md#备份与恢复)
 
 GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构建说明](docs/build.md)。

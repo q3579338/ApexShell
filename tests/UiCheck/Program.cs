@@ -116,7 +116,10 @@ internal static partial class Program
                 window.Show();
                 await Task.Delay(180);
                 VerifyHeading(window, "快速连接");
+                await Task.Run(CheckZModemAsync);
                 await CheckWorkspaceMenu(window, destination);
+                CheckAbout(window, destination);
+                await CheckPingAsync(window, destination);
                 CheckCommandParameters(window, destination);
                 if (!window.Sidebar.IsVisible) throw new Exception("Monitor is not docked.");
                 var grid = (DataGrid)window.FindName("ConnectionGrid");
@@ -843,7 +846,7 @@ internal static partial class Program
             await Task.Delay(100);
             if (!menu.IsOpen || menu.PlacementTarget != window.MainMenuButton)
                 throw new Exception("Main menu did not open at its toolbar button.");
-            Expect(menu, "连接管理器", "新建连接…", "密钥管理器…", "快捷命令…", "工作区", "会话工具", "视图", "选项…");
+            Expect(menu, "连接管理器", "新建连接…", "密钥管理器…", "快捷命令…", "工作区", "会话工具", "视图", "选项…", "关于 ApexShell");
             Expect(window.SessionActions, "搜索全部终端…", "对比群发回显…", "多机文件同步…", "休眠空闲后台终端");
             Expect(window.WorkspaceActions, "保存当前工作现场", "恢复已保存的现场…", "恢复上次退出的现场…", "导入中心…", "导出配置…", "切换工作区…", "清空快速连接记录…");
             Expect(window.ViewActions, "新建窗口", "显示或隐藏侧栏", "终端外观…", "左右分屏", "上下分屏", "恢复单屏", "移到独立窗口");
@@ -858,7 +861,7 @@ internal static partial class Program
             }
         }
         finally { menu.IsOpen = false; }
-        Console.WriteLine("PASS main menu, eight top-level entries and all 23 actions reachable in at most two levels.");
+        Console.WriteLine("PASS main menu, nine top-level entries and all 24 actions reachable in at most two levels.");
     }
 
     private static void VerifyHeading(FrameworkElement root, string text)

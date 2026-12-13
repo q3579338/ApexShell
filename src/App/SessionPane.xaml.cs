@@ -43,7 +43,7 @@ public partial class SessionPane : UserControl
     internal Func<IEnumerable<MainWindow.CommandTarget>>? CommandSessions { get; set; }
     internal Func<Window, ServerProfile, bool, ServerProfile?>? ResolveKeyFile { get; set; }
 
-    internal bool HasPendingTransfers => !closed && transfers.Rows.Any(row => row.State is TransferState.Waiting or TransferState.Running or TransferState.Cancelling);
+    internal bool HasPendingTransfers => !closed && (shell?.Transferring == true || transfers.Rows.Any(row => row.State is TransferState.Waiting or TransferState.Running or TransferState.Cancelling));
     internal Brush TabIndicator => connecting && !connected ? Brushes.DarkOrange :
         (Brush)FindResource(connected ? "SuccessBrush" : "DisconnectedBrush");
     public Brush StatusBrush => connected ? Brushes.LimeGreen : connecting ? Brushes.DarkOrange : Brushes.Tomato;
@@ -537,7 +537,7 @@ public partial class SessionPane : UserControl
         var output = terminalOutput = new TerminalOutputWindow();
         try
         {
-            await session.ReadAsync(bytes => SendTerminalOutputAsync(output, bytes, token), token);
+            await session.ReadAsync(bytes => SendTerminalOutputAsync(output, bytes, token), token, TransferDialogs(session, token));
             if (!closed && !token.IsCancellationRequested && ReferenceEquals(shell, session))
                 Post(new { type = "notice", data = Ui.T("SSH 会话已结束。") });
         }
@@ -579,6 +579,7 @@ public partial class SessionPane : UserControl
         connection = null;
         var currentShell = shell;
         shell = null;
+        ZTransferBar.Visibility = Visibility.Collapsed;
         activeSecret = null;
         var cancellation = current?.CancelAsync() ?? Task.CompletedTask;
         CloseFiles();

@@ -112,6 +112,7 @@ public partial class SessionPane
         if (ActiveShell is not { } active) return;
         CancelModifierTap();
         atPrompt = false;
+        if (active.Transferring) { active.CancelTransfer(); return; }
         var written = active.SendControlAsync(control);
         if (restoreFocus) FocusTerminal();
         // Let the native WebView accelerator handler return before calling back into Chromium.
@@ -307,7 +308,7 @@ public partial class SessionPane
 
     private void ShowSendStatus(string message) => Post(new { type = "sendStatus", message });
 
-    private void ShowInputRejected() => ShowSendStatus(Ui.T("输入过长、队列已满或连接已断开，本次输入未发送。"));
+    private void ShowInputRejected() => ShowSendStatus(shell?.Transferring == true ? Ui.T("ZMODEM 传输中，暂时无法输入。") : Ui.T("输入过长、队列已满或连接已断开，本次输入未发送。"));
 
     private static void ShowMenu(Button anchor, ContextMenu menu)
     {

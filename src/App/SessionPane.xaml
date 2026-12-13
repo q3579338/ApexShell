@@ -124,6 +124,7 @@
                 <MenuItem Header="{loc:Tr Text='终端外观…'}" Click="SettingsClicked"/>
                 <Separator/>
                 <MenuItem x:Name="QueueMenu" Header="{loc:Tr Text='传输队列…'}" Click="QueueClicked"/>
+                <MenuItem Header="{loc:Tr Text='ZMODEM 传输 (rz / sz)…'}" Click="ZModemHelpClicked"/>
                 <MenuItem Header="{loc:Tr Text='上传文件夹…'}" Click="UploadFolderClicked"/>
                 <MenuItem Header="{loc:Tr Text='远端主目录'}" Click="HomeClicked"/>
                 <MenuItem Header="{loc:Tr Text='重新连接 SFTP'}" Click="SftpReconnectClicked"/>
@@ -159,6 +160,13 @@
               </Style></TextBlock.Style>
             </TextBlock>
           </Grid>
+        </DockPanel>
+      </Border>
+      <Border x:Name="ZTransferBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="10,5" Background="#F5F5F5">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" x:Name="ZCancel" Click="CancelZTransfer" Style="{StaticResource DockAction}" Content="{loc:Tr Text='取消'}"/>
+          <ProgressBar DockPanel.Dock="Right" x:Name="ZProgressBar" Width="120" Height="6" Margin="10,0" Maximum="1"/>
+          <TextBlock x:Name="ZTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
       </Border>
       <Grid>

@@ -218,7 +218,7 @@ public readonly record struct TerminalSize(uint Columns, uint Rows, uint Width, 
     public static TerminalSize Default => new(100, 30, 0, 0);
 }
 
-public sealed class TerminalSession : IDisposable
+public sealed partial class TerminalSession : IDisposable
 {
     private readonly SshClient client;
     private readonly ShellStream shell;
@@ -251,7 +251,29 @@ public sealed class TerminalSession : IDisposable
         writer = Task.Run(WriteInputAsync);
     }
 
-    public Task ReadAsync(Func<ReadOnlyMemory<byte>, Task> output, CancellationToken cancellationToken)
+    private volatile ZModem? transfer;
+    internal bool Transferring => transfer?.Active == true;
+    internal void CancelTransfer() => transfer?.Abort();
+
+    private async Task WriteFrameAsync(byte[] bytes)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!input.TryBinary(bytes, done)) throw new OperationCanceledException(sessionToken);
+        // A stalled write cannot be unsent. End this session if the frame cannot
+        // drain after cancellation, instead of interleaving it with normal typing.
+        var start = Environment.TickCount64;
+        while (true)
+        {
+            try { await done.Task.WaitAsync(TimeSpan.FromSeconds(2), sessionToken).ConfigureAwait(false); return; }
+            catch (TimeoutException) when (!done.Task.IsCompleted && transfer?.Stopping == false &&
+                                            Environment.TickCount64 - start < 60000) { }
+        }
+    }
+
+    public Task ReadAsync(Func<ReadOnlyMemory<byte>, Task> output, CancellationToken cancellationToken) =>
+        ReadAsync(output, cancellationToken, null);
+
+    internal Task ReadAsync(Func<ReadOnlyMemory<byte>, Task> output, CancellationToken cancellationToken, ZDialogs? dialogs)
     {
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException(CoreMessages.T("该终端已开始读取。"));
         return Task.Run(async () =>
@@ -261,6 +283,17 @@ public sealed class TerminalSession : IDisposable
             var needsConversion = encoding.CodePage != Encoding.UTF8.CodePage;
             var decoder = needsConversion ? encoding.GetDecoder() : null;
             var chars = needsConversion ? new char[encoding.GetMaxCharCount(buffer.Length)] : null;
+            Task Display(ReadOnlyMemory<byte> bytes)
+            {
+                if (decoder == null) return output(bytes);
+                // An unrecognized handshake may include bytes retained from the previous read.
+                int capacity = encoding.GetMaxCharCount(bytes.Length);
+                if (capacity > chars!.Length) chars = new char[capacity];
+                int n = decoder.GetChars(bytes.Span, chars, flush: false);
+                return n == 0 ? Task.CompletedTask : output(Encoding.UTF8.GetBytes(chars!, 0, n));
+            }
+            using var protocol = dialogs == null ? null : new ZModem(dialogs, WriteFrameAsync, Display, sessionToken);
+            transfer = protocol;
             // SSH.NET 2026.0.1 inherits Stream.ReadAsync, which blocks a worker for each
             // idle shell. Use events as wakeups only; ShellStream owns the buffered bytes.
             var readable = new SemaphoreSlim(0, 1);
@@ -279,24 +312,22 @@ public sealed class TerminalSession : IDisposable
                     // A transport disconnect can dispose the stream without raising Closed.
                     if (shell.CanWrite && !shell.DataAvailable)
                     {
-                        await readable.WaitAsync(TimeSpan.FromSeconds(2), sessionToken).ConfigureAwait(false);
+                        int wait = protocol?.WaitingPrefix == true ? 150 : protocol?.Active == true ? 250 : 2000;
+                        if (!await readable.WaitAsync(wait, sessionToken).ConfigureAwait(false) && protocol != null)
+                            await protocol.TickAsync().ConfigureAwait(false);
                         continue;
                     }
                     int count = shell.Read(buffer, 0, buffer.Length);
                     if (count == 0) break;
                     if (closed != 0) break;
-                    if (decoder is null)
-                    {
-                        await output(buffer.AsMemory(0, count)).ConfigureAwait(false);
-                        continue;
-                    }
-                    var length = decoder.GetChars(buffer, 0, count, chars!, 0, flush: false);
-                    if (length != 0) await output(Encoding.UTF8.GetBytes(chars!, 0, length)).ConfigureAwait(false);
+                    var block = buffer.AsMemory(0,count);
+                    await (protocol == null ? Display(block) : protocol.FeedAsync(block)).ConfigureAwait(false);
                 }
             }
             catch (Exception error) when (closed != 0 && error is IOException or ObjectDisposedException or OperationCanceledException) { }
             finally
             {
+                transfer = null;
                 shell.DataReceived -= Notify;
                 shell.Closed -= Notify;
                 Dispose();
@@ -349,7 +380,7 @@ public sealed class TerminalSession : IDisposable
     }
 
     // Admission is all-or-nothing and never waits for the remote peer.
-    public bool TrySend(string text) => Volatile.Read(ref closed) == 0 && input.TryEnqueue(text);
+    public bool TrySend(string text) => Volatile.Read(ref closed) == 0 && !Transferring && input.TryEnqueue(text);
 
     public void Send(string text)
     {
@@ -361,6 +392,7 @@ public sealed class TerminalSession : IDisposable
     public Task SendControlAsync(char control)
     {
         if (control is not ('\u0003' or '\u0004')) throw new ArgumentOutOfRangeException(nameof(control));
+        if (transfer is { Active: true } current) { current.Abort(); return Task.CompletedTask; }
         var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (Volatile.Read(ref closed) != 0 || !input.TryEnqueue(control.ToString(), written))
             return Task.FromCanceled(new CancellationToken(true));
@@ -381,10 +413,10 @@ public sealed class TerminalSession : IDisposable
                     // A rejected PTY resize is advisory; input and the shell reader handle a lost connection.
                     catch (Exception error) when (error is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException) { }
                 }
-                if (item.Text is null) continue;
+                if (item.Text is null && item.Binary == null) continue;
                 try
                 {
-                    var bytes = encoding.GetBytes(item.Text);
+                    var bytes = item.Binary ?? encoding.GetBytes(item.Text!);
                     await shell.WriteAsync(bytes, sessionToken).ConfigureAwait(false);
                     await shell.FlushAsync(sessionToken).ConfigureAwait(false);
                     item.Written?.TrySetResult();

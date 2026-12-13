@@ -1,0 +1,14 @@
+{
+  "ZMODEM 传输 (rz / sz)…": "ZMODEM transfer (rz / sz)…",
+  "ZMODEM · 选择上传到 {0} 的文件": "ZMODEM · Choose files to upload to {0}",
+  "ZMODEM · 保存来自 {0} 的文件（{1} 字节）": "ZMODEM · Save file from {0} ({1} bytes)",
+  "文件已存在，请换一个名称。": "This file already exists. Choose a different name.",
+  "ZMODEM · 正在上传 {0}": "ZMODEM · Uploading {0}",
+  "ZMODEM · 正在下载 {0}": "ZMODEM · Downloading {0}",
+  "ZMODEM · 已传输 {0} 个文件。": "ZMODEM · Files transferred: {0}.",
+  "ZMODEM · 已传输 {0} 个文件，远端跳过了部分文件。": "ZMODEM · Files transferred: {0}. The remote host skipped some files.",
+  "ZMODEM 传输已取消。": "ZMODEM transfer cancelled.",
+  "ZMODEM 传输失败。请检查文件、权限和连接，或改用 SFTP。": "ZMODEM transfer failed. Check your files, permissions and connection, or try SFTP.",
+  "ZMODEM 传输中，暂时无法输入。": "Terminal input paused during ZMODEM transfer.",
+  "在终端输入 rz 选择文件上传，输入 sz 文件名 下载。远端需要已有这两个命令，单个文件须小于 4 GiB。也可以直接使用下方的「文件」面板。现在打开 SFTP 吗？": "Type rz to select files to upload, or sz filename to download. The remote host must have the corresponding command. Each file must be under 4 GiB. You can also use the Files panel. Open SFTP now?"
+}

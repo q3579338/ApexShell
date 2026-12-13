@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly:AssemblyTitle("ApexShell 安装程序")]
 [assembly:AssemblyProduct("ApexShell")]
-[assembly:AssemblyVersion("0.7.1.41")]
+[assembly:AssemblyVersion("0.8.0.0")]
 
 internal static class Installer
 {
@@ -114,7 +114,7 @@ internal sealed class Setup : Form
 
     Setup()
     {
-        Text = "安装 ApexShell 0.7.1 r41";
+        Text = "安装 ApexShell 0.8.0";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Microsoft YaHei UI", 10);
         AutoScaleMode = AutoScaleMode.Dpi;

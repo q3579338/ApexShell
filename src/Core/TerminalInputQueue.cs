@@ -6,7 +6,7 @@ internal sealed class TerminalInputQueue
     internal const int MaxCharacters = 1 << 20;
     internal const int MaxMessages = 4096;
     internal const int MaxControls = 16;
-    internal readonly record struct Item(string? Text, TerminalSize? Size, TaskCompletionSource? Written);
+    internal readonly record struct Item(string? Text, TerminalSize? Size, TaskCompletionSource? Written, byte[]? Binary = null);
 
     private readonly Queue<Item> entries = new();
     private readonly SemaphoreSlim ready = new(0);
@@ -34,6 +34,19 @@ internal sealed class TerminalInputQueue
 
             // A trailing resize already owns a permit. Apply it before this input, in order.
             entries.Enqueue(new(text, pendingSize, written));
+            if (pendingSize is null) ready.Release();
+            pendingSize = null;
+            return true;
+        }
+    }
+
+    // Only the transfer reader submits binary frames, awaiting each write before the next.
+    internal bool TryBinary(byte[] bytes, TaskCompletionSource written)
+    {
+        lock (entries)
+        {
+            if (closed) return false;
+            entries.Enqueue(new(null, pendingSize, written, bytes));
             if (pendingSize is null) ready.Release();
             pendingSize = null;
             return true;
