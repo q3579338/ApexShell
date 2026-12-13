@@ -1,5 +1,7 @@
 # ApexShell
 
+**[下载 Windows x64 便携版（0.7.1 r30）](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r30/ApexShell-0.7.1-r30-win-x64.zip)** · [发布说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r30)
+
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
 熟悉 FinalShell 的用户可以沿用原来的操作习惯。左侧查看服务器负载、进程和网络流量，顶部切换 SSH 标签，底部打开 SFTP 文件管理器或快捷命令。连接管理器保留了分组、右键菜单和常用快捷键。
@@ -21,7 +23,7 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 ## 快速开始
 
-支持 Windows 10 / 11 x64，终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。GitHub 的 **Code → Download ZIP** 下载的是源码。首次从源码运行，请先按 [Windows 构建说明](docs/build.md) 生成便携版。
+支持 Windows 10 / 11 x64，终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。[下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r30/ApexShell-0.7.1-r30-win-x64.zip) 后完整解压。GitHub 的 **Code → Download ZIP** 提供的是源码，编译方法见 [Windows 构建说明](docs/build.md)。
 
 1. 在可写目录中打开 `ApexShell.exe`。请把它和旁边的 `app` 文件夹放在一起。
 2. 首次启动时创建工作区。若要随身携带或在共享电脑上使用，建议设置主密码。**不设主密码时，拿到完整工作区的人也能使用其中保存的登录凭据。**
