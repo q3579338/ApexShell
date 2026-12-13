@@ -88,6 +88,7 @@ async function reconnectAll(){
 async function detachTab(t){
   if(t?.stage!=="connected")throw new Error("只能拆出在线会话。");
   if(t.zmodem||t.moving||t.closing||app.transfer||app.batchOpening)throw new Error("请等待当前操作结束。");
+  if(hasUnfinishedFiles(t))throw new Error(uiText("请先完成或清除队列中未完成的传输，再拆出标签。"));
   t.moving=true;
   try{await api("app.detach",{sessionId:t.id});}
   catch(error){t.moving=false;throw error;}
@@ -108,7 +109,7 @@ async function receiveTab(message){
   if(message.event==="tab.cancel"){t.moving=false;return;}
   if(message.event!=="tab.freeze")return;
   try{
-    if(t.stage!=="connected"||t.zmodem||app.transfer||t.closing)throw new Error("当前标签正在传输或关闭。");
+    if(t.stage!=="connected"||t.zmodem||app.transfer||hasUnfinishedFiles(t)||t.closing)throw new Error("当前标签正在传输或关闭。");
     await new Promise(done=>t.term.write(new Uint8Array(),done));
     const serializer=new SerializeAddon.SerializeAddon();
     t.term.loadAddon(serializer);

@@ -64,11 +64,14 @@ python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Rele
 
 ### 检查桌面界面
 
-安装 Chromium Headless Shell 后，在仓库根目录运行以下两项。参数替换为本机可执行文件路径。检查使用临时配置和内存测试数据，不访问真实工作区。
+安装 Chromium Headless Shell 和 Pillow，构建本机 Bridge 后，在仓库根目录运行以下检查。参数替换为本机可执行文件路径。检查使用临时配置和内存测试数据，不访问真实工作区。
 
 ```sh
 python -B tests/PortableSessions/language.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/metrics.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/editor.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/appearance.py /path/to/chrome-headless-shell /path/to/ApexShell.Bridge
+node tests/PortableDesktop/controllers.cjs
 ```
 
 ### 验证目标平台的后端

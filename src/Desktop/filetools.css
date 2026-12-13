@@ -33,11 +33,36 @@
 .fileVisits>p,.fileJob{padding:8px 10px;overflow-wrap:anywhere}
 .fileJob+.fileJob{border-top:1px solid var(--line)}
 #modal:has(.remoteEditor){width:min(1040px,96vw)}
-.remoteEditor{display:grid;gap:8px;min-width:0}
+.remoteEditor{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
 .remoteEditor .bar{flex-wrap:wrap}
-.remoteEditor .editorFind input{flex:1;min-width:115px}
+.remoteEditor .editorFind>input{flex:1;min-width:105px}
 .remoteEditor .editorFind button{padding-inline:8px}
-#fields .remoteEditor .remoteText{height:clamp(145px,calc(89vh - 290px),680px);max-height:none;white-space:pre;tab-size:4;font:14px/1.52 "Apex Mono",monospace;resize:vertical}
+.remoteEditor .editorFind .check{white-space:nowrap;font-size:13px}
+.editorSurface{display:grid;grid-template-columns:auto minmax(0,1fr);height:clamp(145px,calc(89vh - 290px),680px);min-height:115px;overflow:hidden;resize:vertical;border:1px solid #c8cdd2;border-radius:4px;background:white}
+.editorSurface:focus-within{border-color:#2280d4;box-shadow:0 0 0 2px #2488e51f}
+.editorGutter,.editorBody,.editorOutline{position:relative;min-height:0;overflow:hidden}
+.editorGutter,.editorPaint,.editorOutline,#fields .remoteEditor .remoteText{font:14px/22px "Apex Mono",monospace;white-space:pre;tab-size:4;font-variant-ligatures:none;letter-spacing:normal;word-break:normal;overflow-wrap:normal}
+.editorGutter{width:calc(2ch + 22px);text-align:right;background:var(--soft);border-right:1px solid var(--line);color:var(--muted);padding-right:9px;pointer-events:none}
+.editorGutter>div,.editorPaint>div{position:absolute;inset:0 9px auto 0}
+.editorPaint,#fields .remoteEditor .remoteText{position:absolute;inset:0;width:100%;height:100%;min-height:0;max-height:none;border:none;box-shadow:none;resize:none;background:transparent;caret-color:var(--text);padding:8px 10px}
+.editorPaint{pointer-events:none;overflow:hidden;display:none}
+.editorLine{height:22px}
+.editorOutline{overflow:auto;cursor:pointer;outline:0}
+.editorOutline>div{padding:8px 10px;width:max-content;min-width:100%}
+.editorOutline .editorLine:hover{background:var(--select)}
+.foldBadge{color:var(--blue);background:var(--select);margin-left:8px;padding-inline:6px;border-radius:4px}
+@media (forced-colors:none){
+  .editorBody.tinted .editorPaint{display:block}
+  .editorBody.tinted .remoteText{color:transparent}
+  .editorBody.tinted .remoteText::selection{color:transparent;background:#4098ef55}
+}
+.editorPaint .token-comment{color:#237041}
+.editorPaint .token-key{color:#155c9a}
+.editorPaint .token-string{color:#a34b16}
+.editorPaint .token-keyword,.editorPaint .token-variable{color:#8340ab}
+.editorPaint .token-number{color:#006e79}
+.editorMenu{position:fixed;inset:auto;margin:0;min-width:176px;max-height:calc(100vh - 10px);overflow:auto;border:1px solid #cacdd0;box-shadow:0 4px 15px #0002;background:white;padding:4px;border-radius:6px}
+.editorMenu button{display:flex;width:100%;justify-content:space-between;padding:5px 9px;gap:20px}
 .remoteEditor .bar:last-child{font-size:13px;color:var(--muted)}
 @container (max-width:780px){
   #fileCount,#fileHistory,#fileCreate{display:none}

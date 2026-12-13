@@ -48,6 +48,10 @@ internal static class Program
             var pem = Path.Combine(root, "fixture.pem");
             using (var rsa = RSA.Create(2048)) File.WriteAllText(pem, rsa.ExportRSAPrivateKeyPem());
             Imports.Run(root, pem);
+            CommandImportChecks.Run();
+            CommandHistoryChecks.Run();
+            ImportPreferencesChecks.Run();
+            FinalShellKeyChecks.Run(root);
             Paths(root);
             LegacySelection(root);
             Network(root);

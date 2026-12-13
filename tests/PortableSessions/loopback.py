@@ -294,6 +294,42 @@ async def exercise(wire, root, password, client_key):
             await wire.rpc('session.close', sessionId=tab)
         assert not (await wire.rpc('workspace.lock'))['unlocked']
         print('PASS 12-block flow control, duplicate and stale acknowledgments, remote EOF and blocked-tab close')
+
+        # A fresh migration uses a single generated key for two local SSH fixtures. Prove the mapping
+        # works after the original files are gone and the encrypted backup is restored elsewhere.
+        await wire.rpc('workspace.create', name='Synthetic key migration')
+        source = root / 'sample-client'
+        (source / 'conn').mkdir(parents=True)
+        targets = [await listen(folders[i]) for i in range(2)]
+        for i, (port, _) in enumerate(targets):
+            row = dict(id=str(i), name=f'fixture-{i}', user_name='fixture', port=port, host='127.0.0.1',
+                       authentication_type=2, secret_key_id='key-1')
+            (source / 'conn' / f'{i}_connect_config.json').write_text(json.dumps(row), encoding='utf8')
+        raw = client_key.export_private_key()
+        wire.secrets.extend([b'PRIVATE KEY', base64.b64encode(raw)[:48]])
+        config = source / 'config.json'
+        config.write_text(json.dumps({'secret_key_list': [
+            {'id': 'key-1', 'name': 'Local fixture', 'key_data': base64.b64encode(raw).decode()}]}), encoding='utf8')
+        plan = await wire.rpc('import.folder', source='FinalShell', path=str(source), matchKeys=True)
+        assert len(plan['keyGroups']) == 1 and plan['keyGroups'][0]['kind'] == 'match'
+        result = await wire.rpc('import.apply', previewId=plan['previewId'], indexes=[0, 1],
+                                keyChoices=[dict(token=plan['keyGroups'][0]['token'])])
+        config.unlink()
+        assert len(result['keys']) == 1 and all(s['managedKeyId'] == result['keys'][0]['id'] for s in result['servers'])
+        archive = root / 'roundtrip.apexbak'
+        await wire.rpc('workspace.export', path=str(archive), password=password)
+        summary = await wire.rpc('workspace.preview', path=str(archive), password=password)
+        target = await wire.rpc('workspace.restore', path=str(archive), password=password, digest=summary['digest'])
+        assert target['id'] != result['id']
+        before = len(auth)
+        for i, (port, fingerprint) in enumerate(targets):
+            server = next(s for s in target['servers'] if s['port'] == port)
+            tab = f'restored{i}'
+            await connect(tab, server['id'], fingerprint)
+            await wire.rpc('sftp.list', sessionId=tab)
+            await wire.rpc('session.close', sessionId=tab)
+        assert len(auth) == before, 'key login unexpectedly attempted password auth'
+        print('PASS FinalShell Ed25519 key import, source removed, encrypted restore, two SSH and SFTP logins')
     finally:
         release.set()
         wire.process.stdin.close()

@@ -16,7 +16,16 @@
 .termFind input[type=text]{width:178px}
 .termFind label,.termFind .hint{white-space:nowrap}
 .termFind .check input{width:14px}
+#panes,.termPreview{background-size:cover;background-position:center;background-repeat:no-repeat;box-shadow:inset 0 0 0 100vmax var(--term-shade,transparent)}
+#panes.hasBackground .xterm-viewport{background-color:transparent}
 .termPreview{border-radius:4px;padding:13px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.backgroundPage .termPreview{min-height:137px;max-height:30vh}
+.backgroundPage .bar{gap:10px}
+.backgroundPage .bar b,.backgroundPage button{flex:none}
+.backgroundPage .bar span{font-size:13px;color:var(--muted)}
+.backgroundPage input[type=range]{flex:1;cursor:pointer;accent-color:var(--blue);margin:0;padding:0}
+.backgroundPage input[type=range]:disabled{cursor:default}
+.backgroundPage output{min-width:4ch;text-align:end;font-variant-numeric:tabular-nums}
 .bindingList{display:grid;grid-template-columns:1fr 1.15fr;gap:4px 14px;align-items:center}
 .bindingList button{min-height:28px;font-size:13px;padding:4px}
 .bindingList .listening{background:#e0f2ff;outline:1px solid var(--blue)}

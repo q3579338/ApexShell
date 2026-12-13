@@ -100,7 +100,7 @@ def app_inputs():
              "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css",
              "commands.js", "columns.js", "tabs.js", "filetools.js", "filetools.css", "ping.js", "ping.css",
              "workbench.css", "metrics.js", "metrics.css", "language.js", "language.css", "layout.js", "search.js",
-             "options.js", "imports.js", "imports.css", "zmodem.js", "vendor/addon-search.js",
+             "tray.cjs", "highlight.js", "appearance.cjs", "appearance.js", "options.js", "imports.js", "imports.css", "zmodem.js", "vendor/addon-search.js",
              "vendor/addon-serialize.js", "licenses/addon-serialize.txt", "licenses/addon-search.txt"} <= files.keys()
             and any(name.startswith("licenses/") for name in files)
             and any(name.startswith("vendor/") for name in files), "Incomplete desktop payload")

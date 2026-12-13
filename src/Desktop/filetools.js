@@ -226,61 +226,125 @@ async function editRemote(t,item){
   const limit=4*1024*1024;
   const editor=Object.assign(el("textarea","remoteText"),{value:doc.text,spellcheck:false,wrap:"off"});
   editor.setAttribute("aria-label","远程文件内容");
+  const code=remoteCode(editor,path);
+  const tr=(cn,en,tw)=>document.documentElement.lang==="en"?en:document.documentElement.lang==="zh-TW"?tw:cn;
+  const foldText=tr("折叠 / 展开","Fold / unfold","摺疊 / 展開");
+  const previewText=tr("折叠预览 · 单击行返回编辑","Folded preview · Click a line to edit","摺疊預覽 · 按一下行以編輯");
+  code.outline.setAttribute("aria-label",previewText);
   let saved=editor.value,armed=false,saving=false,uploaded=false;
   const position=el("span","hint"),summary=el("span","fill"),needle=field("","查找"),replacement=field("","替换为");
-  const findBar=el("div","bar editorFind",needle,btn("上一个",()=>find(true)),btn("下一个",()=>find(false)),replacement,
+  const matchCase=check(tr("区分大小写","Match case","區分大小寫"));
+  const fold=btn(foldText,toggleFolds,"plain");
+  const findBar=el("div","bar editorFind",needle,btn("上一个",()=>find(true)),btn("下一个",()=>find(false)),matchCase,replacement,
     btn("替换",()=>replace(false)),btn("全部替换",()=>replace(true)),hint(btn("",()=>hideFind(),"icon","x"),"隐藏查找"));
   findBar.hidden=true;
   function update(){
-    const prefix=editor.value.slice(0,editor.selectionStart);
-    position.textContent="第 "+(prefix.split("\n").length)+" 行，第 "+(prefix.length-prefix.lastIndexOf("\n"))+" 列　"+doc.format;
-    summary.textContent=editor.value!==saved?"尚未保存":uploaded?"已保存到服务器":"最多 4 MiB";
+    const {row,column}=code.locate(editor.selectionDirection==="backward"?editor.selectionStart:editor.selectionEnd);
+    const caption=tr("第 "+(row+1)+" 行，第 "+column+" 列","Ln "+(row+1)+", Col "+column,"第 "+(row+1)+" 行，第 "+column+" 欄");
+    position.textContent=caption+"　"+doc.format;
+    fold.setAttribute("aria-pressed",String(code.folded));
+    summary.textContent=saving?"正在核对远端版本…":code.folded?previewText:editor.value!==saved?"尚未保存":uploaded?"已保存到服务器":"最多 4 MiB";
   }
   function dirty(){
-    armed=false;
+    armed=false;code.refresh();
     $("actions").firstChild.textContent="关闭";update();
+  }
+  function toggleFolds(){
+    if(code.folded){code.expand();editor.focus();}
+    else if(!code.collapse()){
+      $("problem").textContent=tr("当前文件没有缩进代码块。","No indented blocks in this file.","此檔案沒有縮排區塊。");
+      return;
+    }
+    $("problem").textContent="";update();
   }
   function showFind(withReplace){
     findBar.hidden=false;
-    const text=editor.value.slice(editor.selectionStart,editor.selectionEnd);
-    if(text&&text.length<=1024&&!text.includes("\n"))needle.value=text;
-    const focus=withReplace?replacement:needle;focus.focus();focus.select();
+    if(editor.selectionEnd-editor.selectionStart<=1024){
+      const text=editor.value.slice(editor.selectionStart,editor.selectionEnd);
+      if(text&&!text.includes("\n"))needle.value=text;
+    }
+    const focus=withReplace&&needle.value?replacement:needle;focus.focus();focus.select();
   }
-  function hideFind(){findBar.hidden=true;editor.focus();}
+  function hideFind(){findBar.hidden=true;(code.folded?code.outline:editor).focus();}
+  function pattern(){
+    return new RegExp(needle.value.replace(/[.*+?^$(){}|[\]\\]/g,"\\$&"),matchCase.firstChild.checked?"gu":"giu");
+  }
+  function noMatch(){$("problem").textContent=tr("未找到匹配文本。","No matches found.","找不到符合的文字。");}
   function find(back){
-    const query=needle.value;
-    if(!query){showFind(false);return;}
-    const text=editor.value,from=editor.selectionStart;
-    let index=back?(from?text.lastIndexOf(query,from-1):-1):text.indexOf(query,editor.selectionEnd);
-    if(index<0)index=back?text.lastIndexOf(query):text.indexOf(query);
-    if(index<0){$("problem").textContent="未找到匹配文本。";return;}
-    $("problem").textContent="";
-    editor.focus();editor.setSelectionRange(index,index+query.length);
-    const line=text.slice(0,index).split("\n").length;
-    editor.scrollTop=Math.max(0,(line-1)*parseFloat(getComputedStyle(editor).lineHeight)-editor.clientHeight/2);
-    update();
+    if(!needle.value){showFind(false);return;}
+    const re=pattern(),text=editor.value;
+    let index=-1;
+    if(back){
+      const before=editor.selectionStart;
+      let previous=-1,last=-1;
+      while(re.test(text)){
+        if(re.lastIndex<=before)previous=re.lastIndex;
+        else if(previous!==-1)break;
+        last=re.lastIndex;
+      }
+      const end=previous!==-1?previous:last;
+      if(end!==-1)index=end-needle.value.length;
+    }else{
+      re.lastIndex=editor.selectionEnd;
+      if(re.test(text)||re.test(text))index=re.lastIndex-needle.value.length;
+    }
+    if(index<0){noMatch();return;}
+    $("problem").textContent="";code.expand();
+    editor.focus();editor.setSelectionRange(index,index+needle.value.length);
+    code.reveal(index);update();
+  }
+  // Use Chromium's native edit transaction so replace/indent participate in
+  // the same undo history as typing, including literal $ and backslash text.
+  function insert(start,end,value){
+    if(saving||editor.readOnly||editor.disabled)return false;
+    if(editor.value.length-end+start+value.length>limit){
+      $("problem").textContent=tr("替换后超过编辑器容量。","The edit exceeds the file size limit.","取代後超過編輯器容量。");return false;
+    }
+    code.expand();editor.focus();editor.setSelectionRange(start,end);
+    if(!value&&start===end)return true;
+    if(!document.execCommand(value?"insertText":"delete",false,value)){
+      $("problem").textContent=tr("未能修改选区。","Could not edit the selection.","無法修改選取範圍。");return false;
+    }
+    return true;
   }
   function replace(all){
     if(!needle.value||saving)return;
-    const text=editor.value,query=needle.value,next=replacement.value;
+    const text=editor.value,re=pattern(),next=replacement.value;
     if(all){
-      let count=0,pos=0;
-      while((pos=text.indexOf(query,pos))!==-1){count++;pos+=query.length;}
-      if(!count){$("problem").textContent="未找到匹配文本。";return;}
-      if(text.length+(next.length-query.length)*count>limit){$("problem").textContent="替换后超过编辑器容量。";return;}
-      editor.value=text.replaceAll(query,()=>next);dirty();
-      summary.textContent="已替换 "+count+" 处，尚未保存";
-    }else{
-      if(text.slice(editor.selectionStart,editor.selectionEnd)===query){
-        editor.setRangeText(next,editor.selectionStart,editor.selectionEnd,"end");dirty();
+      let count=0;
+      while(re.test(text))count++;
+      if(!count){noMatch();return;}
+      if(text.length+(next.length-needle.value.length)*count>limit){
+        $("problem").textContent=tr("替换后超过编辑器容量。","The edit exceeds the file size limit.","取代後超過編輯器容量。");return;
       }
+      // Replacing the terminal newline along with a multiline selection can
+      // make Chromium drop the first line on redo. Queries are single-line.
+      const end=text.endsWith("\n")?text.length-1:text.length;
+      if(!insert(0,end,text.slice(0,end).replace(re,next.split("$").join("$$"))))return;
+      editor.setSelectionRange(0,0);editor.scrollLeft=0;code.reveal(0);
+      summary.textContent=tr("已替换 "+count+" 处","Replaced "+count+" matches","已取代 "+count+" 處");
+    }else{
+      const start=editor.selectionStart,end=editor.selectionEnd;
+      if(end-start===needle.value.length&&re.test(text.slice(start,end))&&!insert(start,end,next))return;
       find(false);
     }
   }
+  function indent(out){
+    const text=editor.value,start=editor.selectionStart,end=editor.selectionEnd;
+    if(!out&&start===end){insert(start,end,"\t");return;}
+    const first=start?text.lastIndexOf("\n",start-1)+1:0;
+    const last=end>start&&text[end-1]==="\n"?end-1:end;
+    const next=text.indexOf("\n",last),stop=next<0?text.length:next;
+    const block=text.slice(first,stop),changed=out?block.replace(/^(?:\t| {1,4})/gm,""):block.replace(/^/gm,"\t");
+    if(changed===block||!insert(first,stop,changed))return;
+    const caret=Math.max(first,start+changed.length-block.length);
+    editor.setSelectionRange(start===end?caret:first,start===end?caret:first+changed.length);
+    update();
+  }
   async function save(){
-    if(saving)throw new Error("请等待本次保存完成。");
+    if(saving)throw new Error(tr("请等待本次保存完成。","Please wait for the save to finish.","請稍候，正在儲存。"));
     if(editor.value===saved)return true;
-    if(editor.value.length>limit)throw new Error("编辑后超过 4 MiB，未写入。");
+    if(editor.value.length>limit)throw new Error(tr("编辑后超过 4 MiB，未写入。","The edited file exceeds 4 MiB. No changes saved.","編輯後超過 4 MiB，未寫入。"));
     saving=editor.readOnly=true;summary.textContent="正在核对远端版本…";
     try{
       const result=await api("sftp.saveText",{sessionId,path,documentId:doc.documentId,text:editor.value});
@@ -288,27 +352,67 @@ async function editRemote(t,item){
       $("problem").textContent="";dirty();return true;
     }finally{saving=editor.readOnly=false;update();}
   }
+  const popup=el("div","editorMenu");popup.popover="auto";
   const area=el("div","remoteEditor",el("div","bar",hint(el("code","fill truncate",path),path),
-    btn("查找替换",()=>showFind(false),"plain","search")),findBar,editor,el("div","bar",summary,position));
+    fold,btn("查找替换",()=>showFind(false),"plain","search")),findBar,code.surface,popup,el("div","bar",summary,position));
+  editor.oncontextmenu=e=>{
+    e.preventDefault();popup.replaceChildren();
+    const selected=editor.selectionStart!==editor.selectionEnd,mod=app.platform==="darwin"?"⌘":"Ctrl+";
+    const command=(label,key,action,disabled=false)=>{
+      const control=btn(label,async()=>{
+        popup.hidePopover();editor.focus();
+        try{await action();}catch(error){$("problem").textContent=error.message;}
+      },"plain");
+      control.disabled=disabled;
+      if(key)control.append(el("kbd","",mod+key));
+      popup.append(control);
+    };
+    command(tr("撤销","Undo","復原"),"Z",()=>document.execCommand("undo"),saving||!document.queryCommandEnabled("undo"));
+    command(tr("重做","Redo","重做"),"Shift+Z",()=>document.execCommand("redo"),saving||!document.queryCommandEnabled("redo"));
+    popup.append(el("hr"));
+    command(uiText("剪切"),"X",()=>{
+      if(!document.execCommand("cut"))throw new Error(tr("剪切失败，请使用快捷键。","Could not cut. Use the keyboard shortcut.","剪下失敗，請使用快速鍵。"));
+    },saving||!selected);
+    command(uiText("复制"),"C",()=>api("app.copy",{text:editor.value.slice(editor.selectionStart,editor.selectionEnd)}),!selected);
+    command(uiText("粘贴"),"V",()=>api("app.paste"),saving);
+    command(uiText("全选"),"A",()=>editor.select());
+    popup.append(el("hr"));
+    command(uiText("查找"),"F",()=>showFind(false));
+    command(uiText("替换"),"H",()=>showFind(true));
+    command(foldText,"",toggleFolds);
+    popup.showPopover();
+    popup.style.left=Math.max(3,Math.min(innerWidth-popup.offsetWidth-4,e.clientX))+"px";
+    popup.style.top=Math.max(3,Math.min(innerHeight-popup.offsetHeight-4,e.clientY))+"px";
+    popup.querySelector("button:enabled").focus({preventScroll:true});
+  };
+  popup.onkeydown=e=>{
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();popup.hidePopover();editor.focus();}
+    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+    e.preventDefault();
+    const buttons=[...popup.querySelectorAll("button:enabled")];
+    buttons[(buttons.indexOf(e.target)+(e.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length].focus();
+  };
   area.onkeydown=async e=>{
+    if(e.isComposing||e.defaultPrevented)return;
     const key=e.key.toLowerCase(),cmd=e.ctrlKey||e.metaKey;
+    if(key==="tab"&&e.target===editor&&!cmd&&!e.altKey){e.preventDefault();indent(e.shiftKey);}
     if(cmd&&key==="s"){e.preventDefault();try{await save();}catch(err){$("problem").textContent=err.message;}}
     if(cmd&&(key==="f"||key==="h")){e.preventDefault();showFind(key==="h");}
     if(key==="f3"||key==="enter"&&[needle,replacement].includes(e.target)){e.preventDefault();find(e.shiftKey);}
     if(key==="escape"&&!findBar.hidden){e.preventDefault();hideFind();}
   };
-  editor.oninput=dirty;editor.onkeyup=editor.onclick=editor.onselect=update;
+  editor.oninput=dirty;editor.onkeyup=editor.onclick=editor.onselect=editor.onfocus=update;
   const protect=e=>{if(saving||editor.value!==saved){e.preventDefault();e.returnValue=false;}};
   window.addEventListener("beforeunload",protect);
   await modal("编辑远端文本 · "+t.server.name,[area],"保存并关闭",save,{
-    wide:true,cancelText:"关闭",ready:update,valid:()=>t.stage==="connected",
+    wide:true,cancelText:"关闭",ready:()=>{code.refresh();update();},valid:()=>t.stage==="connected",
     canClose:()=>{
       if(saving)return false;
       if(editor.value===saved||armed)return true;
-      armed=true;$("problem").textContent="仍有未保存的修改。再次关闭将放弃修改。";
+      armed=true;$("problem").textContent=tr("仍有未保存的修改。再次关闭将放弃修改。","You have unsaved changes. Close again to discard them.","仍有未儲存的修改。再次關閉將捨棄修改。");
       $("actions").firstChild.textContent="放弃修改";return false;
     }
-  }).finally(()=>window.removeEventListener("beforeunload",protect));
+  }).finally(()=>{code.dispose();window.removeEventListener("beforeunload",protect);});
   if(uploaded&&t.dir)await listFiles(t,t.dir);
 }
 function fileMenu(e,t,items=[]){
@@ -339,7 +443,7 @@ function showFileProgress(job){
   fileUI.job=job;
   $("fileProgress").hidden=$("filePause").hidden=!job;
   $("fileProgress").removeAttribute("value");
-  $("filePause").textContent="暂停";
+  $("filePause").textContent="暂停";$("filePause").disabled=false;
 }
 function fileProgress(message){
   const job=fileUI.job;
@@ -351,33 +455,92 @@ function fileProgress(message){
   status((job.paused?"已暂停　":"传输　")+job.order+"　"+job.progress);
 }
 async function pauseFiles(){
-  const job=fileUI.job;
-  if(!job)return;
-  const result=await api(job.paused?"sftp.resume":"sftp.pause",{operationId:app.transfer});
-  if(!result.active||fileUI.job!==job)return;
-  job.paused=!job.paused;job.state=job.paused?"已暂停":"传输中";
-  $("filePause").textContent=job.paused?"继续":"暂停";status(job.state+"　"+(job.progress||job.name));
+  const job=fileUI.job,operationId=app.transfer;
+  if(!job||!operationId||job.switching)return;
+  const pause=!job.paused;
+  job.switching=operationId;$("filePause").disabled=true;
+  try{
+    const result=await api(pause?"sftp.pause":"sftp.resume",{operationId});
+    if(!result.active||fileUI.job!==job||operationId!==app.transfer)return;
+    job.paused=pause;job.state=pause?"已暂停":"传输中";
+    $("filePause").textContent=pause?"继续":"暂停";status(job.state+"　"+(job.progress||job.name));
+  }finally{
+    if(job.switching===operationId)job.switching=null;
+    if(fileUI.job===job&&operationId===app.transfer)$("filePause").disabled=false;
+  }
 }
 async function showFileQueue(t){
   const view=fileView(t),list=el("div","fileVisits");
   const active=()=>fileUI.job&&view.jobs.includes(fileUI.job);
-  const toggle=btn("暂停",async()=>{if(active()){await pauseFiles();draw();}});
-  const cancel=btn("取消余下任务",()=>{if(active())$("cancelTransfer").click();});
-  const controls=el("div","bar",toggle,cancel);
-  let previous;
+  let finish,previous;
+  async function hold(on){
+    if(active()&&fileUI.job.switching)return;
+    for(const row of view.jobs)if(row.pending){row.held=on;row.state=on?"已暂停":"排队中";}
+    if(active()&&!!fileUI.job.paused!==on)await pauseFiles();
+    if(!on&&!fileUI.batch&&view.jobs.some(r=>r.pending))void drainFileQueue(t);
+    draw();
+  }
+  const pause=btn(uiText("全部暂停"),()=>hold(true)),resume=btn(uiText("全部继续"),()=>hold(false));
+  const cancel=btn(uiText("取消余下任务"),()=>{
+    for(const row of view.jobs)if(row.pending)cancelQueued(row);
+    if(active())$("cancelTransfer").click();
+    draw();
+  });
+  const clear=btn(uiText("清除已结束"),()=>{
+    view.jobs=view.jobs.filter(r=>r.pending||r.work);
+    draw();renderFileTools(t);
+  });
+  const controls=el("div","bar",pause,resume,cancel,el("span","fill"),clear);
   function draw(){
-    controls.hidden=!active();
-    toggle.textContent=fileUI.job?.paused?"继续":"暂停";
-    const rows=view.jobs.map(j=>[j.name,j.state+(fileUI.job===j&&j.progress?"　"+j.progress:"")]);
-    const signature=JSON.stringify(rows);
-    if(signature===previous)return;
-    previous=signature;list.replaceChildren(...rows.map(([name,state])=>el("div","fileJob",el("b","",name),paragraph(state))));
+    const eligible=canQueue(t);
+    const switching=active()&&!!fileUI.job.switching;
+    pause.disabled=!eligible||switching||!(active()&&!fileUI.job.paused||view.jobs.some(r=>r.pending&&!r.held));
+    resume.disabled=!eligible||switching||!(active()&&fileUI.job.paused||view.jobs.some(r=>r.held));
+    cancel.disabled=!active()&&!view.jobs.some(r=>r.pending);
+    clear.disabled=!view.jobs.some(r=>!r.work&&!r.pending);
+    const signature=JSON.stringify([eligible,...view.jobs.map(r=>[r.name,r.state,!!r.work,!!r.switching])]);
+    if(signature!==previous){
+      previous=signature;
+      const rows=view.jobs.map(row=>{
+        const line=el("div","bar fileJob",el("div","fill",el("b","",row.name),paragraph(uiText(row.state))));
+        if(row.work||row.pending){
+          const paused=row.work?row.paused:row.held;
+          const toggle=btn(uiText(paused?"继续":"暂停"),async()=>{
+            if(row.work&&fileUI.job===row)await pauseFiles();
+            else if(row.pending){
+              row.held=!row.held;row.state=row.held?"已暂停":"排队中";
+              if(!row.held&&!fileUI.batch)void drainFileQueue(t);
+            }
+            draw();
+          });
+          toggle.disabled=!eligible||!!row.switching;
+          line.append(toggle,btn(uiText("取消"),async()=>{
+            if(row.work&&fileUI.job===row){
+              row.cancelled=true;
+              await api("sftp.cancel",{operationId:app.transfer});
+            }else if(row.pending)cancelQueued(row);
+            draw();
+          }));
+        }else if(row.job){
+          const retry=btn(uiText("重试"),()=>finish(row),"retryTransfer");
+          retry.disabled=!eligible;line.append(retry);
+        }
+        return line;
+      });
+      list.replaceChildren(...rows);
+    }
+    if(active()&&fileUI.job.progress){
+      const info=list.children[view.jobs.indexOf(fileUI.job)]?.querySelector("p");
+      if(info)info.textContent=uiText(fileUI.job.state)+"　"+fileUI.job.progress;
+    }
   }
   draw();
   const timer=setInterval(draw,250);
+  let retry;
   try{
-    await modal("本次会话的传输队列",[controls,list],"关闭",()=>true,{wide:true,only:true});
+    retry=await modal("本次会话的传输队列",[controls,list],"关闭",()=>null,{wide:true,only:true,ready:f=>finish=f});
   }finally{clearInterval(timer);}
+  if(retry)return retryFileJob(t,retry);
 }
 function initFileTools(){
   const tools=$("files").querySelector(".tools"),wrap=$("entries").closest(".tableWrap");

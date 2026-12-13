@@ -1,7 +1,7 @@
 "use strict";
-const commandBuffer={id:null,history:[],last:null,append:true};
+const commandBuffer={id:null,history:[],last:null,append:true,loaded:null,epoch:0};
 function resetCommandDraft(){
-  Object.assign(commandBuffer,{id:null,history:[],last:null,append:true});
+  Object.assign(commandBuffer,{id:null,history:[],last:null,append:true,loaded:null});commandBuffer.epoch++;
   $("manualCommand").value="";$("cmdReturn").checked=true;
   for(const id of ["sendSaved","sendManual"])$(id).querySelector("select").value="current";
 }
@@ -20,7 +20,7 @@ function configureCommands(){
       if(left&&!saved)throw new Error("请先选中快捷命令。可用右键选中。");
       const text=left?saved.text:$("manualCommand").value;
       submit.disabled=true;
-      try{await deliverCommand(text,left?saved.appendReturn:commandBuffer.append,scope.value==="all",!left);}
+      try{await deliverCommand(text,left?saved.appendReturn:commandBuffer.append,scope.value==="all",!left&&text!==commandBuffer.loaded);}
       finally{submit.disabled=false;}
     });
     $(id).append(el("span","","发送到"),scope,submit);
@@ -47,8 +47,9 @@ function configureCommands(){
     ["plus","另存为快捷命令",()=>editCommand({text:$("manualCommand").value,appendReturn:commandBuffer.append})],
     ["command",(commandBuffer.append?"✓ ":"")+"发送时追加回车",()=>$("cmdReturn").click()],
     ["grid","对比上次群发回显",()=>showComparison(commandBuffer.last)],null,
-    ["trash","清空编辑器",()=>{$("manualCommand").value="";focusCommand();}],
-    ["trash","清空命令历史",()=>{commandBuffer.history=[];notify("已清空本窗口的命令历史。");}]
+    ["trash","清空编辑器",()=>{$("manualCommand").value="";commandBuffer.loaded=null;focusCommand();}],
+    ["settings","工作区命令历史",configureCommandHistory],
+    ["trash","清空命令历史",clearCommandHistory]
   ]));
 }
 async function loadCommand(c){
@@ -56,18 +57,55 @@ async function loadCommand(c){
   const input=$("manualCommand");
   if(input.value&&input.value!==c.text&&!await ask("载入命令","用这条命令替换当前编辑内容？","载入"))return;
   if(c.appendReturn!=null)$("cmdReturn").checked=commandBuffer.append=c.appendReturn;
-  input.value=c.text;focusCommand();
+  input.value=c.text;commandBuffer.loaded=c.id?input.value:null;focusCommand();
+}
+function historyContext(){
+  const workspaceId=app.state.id,epoch=commandBuffer.epoch;
+  const valid=()=>app.state?.unlocked&&app.state.id===workspaceId&&epoch===commandBuffer.epoch;
+  const list=async(statusOnly=true)=>{
+    try{return await api("commandHistory.list",{workspaceId,statusOnly});}
+    catch{throw new Error(uiText("工作区命令历史不可用，原文件已保留。"));}
+  };
+  return {workspaceId,valid,list};
+}
+async function configureCommandHistory(){
+  const {workspaceId,valid,list}=historyContext(),{enabled,version}=await list();
+  const message=enabled?["停止后仅在当前窗口临时记录，已保存的历史仍保留，重新开启后可查看。"]:[
+    "开启后，所有窗口共用加密历史，重启后仍可查看，导出备份也会包含历史。",
+    "只保存手工发送成功且追加回车的单行命令，最多 500 条，每条最多 2048 个字符。参数模板和空白开头的命令不保存。",
+    "手工输入的命令可能包含敏感信息。开启后也能看到已有的 Windows 命令历史。"
+  ];
+  const result=await modal("工作区命令历史",message.map(s=>paragraph(uiText(s),"")),enabled?"停止保存":"开启保存",
+    ()=>valid()?api("commandHistory.toggle",{workspaceId,version,enabled:!enabled,confirmed:true}):null,{safe:true,valid});
+  if(!result||!valid())return;
+  commandBuffer.history=[];commandBuffer.epoch++;
+  notify(uiText(result.enabled?"已开启工作区命令历史。":"已停止保存工作区命令历史。"));
+}
+async function clearCommandHistory(){
+  const {workspaceId,valid,list}=historyContext(),state=await list().catch(()=>null);
+  if(!valid())return;
+  if(state?.configured){
+    const result=await modal("清空命令历史",[paragraph(uiText("清空本窗口和工作区已保存的历史？其他窗口的临时记录和已导出的备份不受影响。"),"")],
+      "清空",()=>valid()?api("commandHistory.clear",{workspaceId,version:state.version,confirmed:true}):null,{danger:true,safe:true,valid});
+    if(!result||!valid())return;
+  }
+  commandBuffer.history=[];commandBuffer.epoch++;
+  notify(uiText(state?.configured?"已清空工作区命令历史。":"已清空本窗口的命令历史。"));
 }
 async function commandHistory(){
-  if(!commandBuffer.history.length){notify("还没有发送过手动命令。");return;}
+  const {valid,list}=historyContext(),state=await list(false).catch(()=>null);
+  if(!valid())return;
+  const history=state?.enabled?state.items:commandBuffer.history;
+  if(!history.length){notify(uiText(state?"还没有发送过手动命令。":"工作区命令历史不可用，原文件已保留。"));return;}
   let finish;
   const filter=field("","查找命令","search"),entries=el("div","historyEntries");
-  const draw=()=>entries.replaceChildren(...commandBuffer.history.filter(text=>text.toLowerCase().includes(filter.value.toLowerCase()))
+  const draw=()=>entries.replaceChildren(...history.filter(text=>text.toLowerCase().includes(filter.value.toLowerCase()))
     .map(text=>btn(text,()=>finish(text),"plain")));
   filter.oninput=draw;draw();
-  const text=await modal("命令历史",[filter,entries,paragraph("仅本窗口本次使用期间保留，点击命令载入编辑器。")],"关闭",()=>null,
-    {wide:true,only:true,ready:f=>finish=f});
-  if(text)await loadCommand({text});
+  const note=state?.enabled?"跨窗口和重启后保留，点击命令载入编辑器。":"仅本窗口本次使用期间保留，点击命令载入编辑器。";
+  const text=await modal("命令历史",[filter,entries,paragraph(note)],"关闭",()=>null,
+    {wide:true,only:true,valid,ready:f=>finish=f});
+  if(text&&valid())await loadCommand({text});
 }
 async function commandParameters(text){
   const pattern=/\{\{参数[:：]([^{}=\r\n]{1,64})(?:=([^{}\r\n]*))?\}\}/gu;
@@ -86,12 +124,28 @@ async function deliverCommand(raw,append,all,manual=false){
   const command=await commandParameters(raw);
   if(command===null||workspace!==app.state.id)return;
   const text=command.replace(/\r?\n/g,"\r")+(append?"\r":"");
+  if(!all&&(!t||t!==currentTab()||t.stage!=="connected"))throw new Error("请选择已连接的 SSH 会话。");
+  const eligible=manual&&append&&raw.length<=2048&&!/^\s|[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(raw);
+  const context=eligible?historyContext():null;
+  // Check consent before sending. A concurrent clear, stop or lock invalidates the returned version.
+  const pending=context?.list().catch(()=>null);
   if(!all){
-    if(!t||t!==currentTab()||t.stage!=="connected")throw new Error("请选择已连接的 SSH 会话。");
     await api("session.input",{sessionId:t.id,data:base64(text)});
     t.term.focus();
   }else if(!await sendToMany(command,text))return;
-  if(manual&&workspace===app.state.id)commandBuffer.history=[raw,...commandBuffer.history.filter(item=>item!==raw)].slice(0,80);
+  if(!context)return;
+  const state=await pending;
+  if(!context.valid())return;
+  if(!state?.enabled){
+    // Keep the original draft only in this window. Never retain substituted parameter values.
+    commandBuffer.history=[raw,...commandBuffer.history.filter(item=>item!==raw)].slice(0,80);
+    if(!state)notify(uiText("工作区命令历史不可用，原文件已保留。"));
+    return;
+  }
+  if(raw!==command||raw.includes("{{"))return;
+  const result=await api("commandHistory.record",{workspaceId:workspace,version:state.version,source:"editor",
+    text:raw,appendReturn:true,sent:true}).catch(()=>null);
+  if(!result?.saved&&context.valid())notify(uiText("命令已发送，但本次未能保存到工作区历史。"));
 }
 async function sendToMany(command,text){
   const targets=await api("app.targets");
@@ -124,7 +178,7 @@ async function sendToMany(command,text){
     commandBuffer.last=samples.map(s=>({...s,name:name(s.sessionId)}));
     await showComparison(commandBuffer.last);
   }
-  return result.sent>0;
+  return result.sent>0&&!result.failures.length;
 }
 function showComparison(samples){
   if(!samples?.length){notify("群发时勾选「对比本次回显」后可查看。");return;}

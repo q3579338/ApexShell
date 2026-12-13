@@ -2,7 +2,7 @@
 
 const importFormats = [
   ["OpenSsh","OpenSSH","选择 config 文件。仅处理明确的 Host 别名和默认设置，不展开 Include 或执行命令。"],
-  ["FinalShell","FinalShell","选择 conn 文件夹或包含它的 FinalShell 目录。只读取连接与分组配置，不导入快捷命令或转发规则。","folder"],
+  ["FinalShell","FinalShell","选择 FinalShell 目录或 conn 子目录。匹配私钥和预览快捷命令时会读取同级配置及目录内引用的私钥。","folder"],
   ["PuTTY","PuTTY","选择从 PuTTY Sessions 导出的 .reg 文件。只导入 SSH 会话，不修改注册表。"],
   ["WinScp","WinSCP","选择导出的 WinSCP.ini。SFTP 和 SCP 站点转为 SSH 连接，并保留分组。"],
   ["Xshell","Xshell","选择 .xsh 会话或 Sessions 文件夹。子文件夹将作为分组。","both"],
@@ -11,30 +11,38 @@ const importFormats = [
 ];
 
 async function importCenter(){
-  let source=importFormats[0][0],folder=false;
+  let source=importFormats[0][0],folder=false,match=true,commands=true;
   while(app.state.unlocked){
     const formats=select(importFormats,source),location=select([["file","单个配置文件"],["folder","整个文件夹"]],folder?"folder":"file");
     formats.id="importSource";location.id="importLocation";
     const where=label("读取范围",location),help=paragraph(""),sample=el("code","importSample",
       "名称,主机,端口,用户名,分组,协议,备注\n测试,example.org,22,demo,开发/测试,SSH,测试环境");
     const backup=btn("导入 ApexShell 加密备份",null,"plain","import");
+    const matchOption=check(uiText("按连接自动匹配私钥"),match),cmdOption=check(uiText("预览快捷命令和终端设置"),commands);
+    const extras=el("div","bar importExtras",matchOption,cmdOption);
+    const detail=paragraph("","importNotice");
     const refresh=()=>{
       const [, ,text,mode]=importFormats.find(f=>f[0]===formats.value);
-      help.textContent=text;sample.hidden=formats.value!=="Csv";
+      const isFinal=formats.value==="FinalShell";
+      extras.hidden=!isFinal;
+      detail.textContent=uiText(isFinal?"不导入登录密码、转发规则或启动命令。已有连接只补配缺失的私钥。":"仅导入选中的连接信息。密码、私钥和启动命令不会迁移。需要代理或密钥的连接请在导入后配置。");
+      help.textContent=uiText(text);sample.hidden=formats.value!=="Csv";
       where.hidden=mode!=="both";
       if(mode!=="both")location.value=mode||"file";
     };
     formats.onchange=refresh;refresh();
     const preview=await modal("导入连接",[
       label("配置来源",formats),where,help,sample,
-      paragraph("仅导入选中的连接信息。密码、私钥和启动命令不会迁移。需要代理或密钥的连接请在导入后配置。","importNotice"),
+      extras,detail,
       backup
     ],"选择并预览",async()=>{
       source=formats.value;folder=location.value==="folder";
       const file=await api("app.pick",{kind:folder?"connectionFolder":"connections"});
       if(!file)throw new Error(folder?"尚未选择文件夹。":"尚未选择配置文件。");
-      const data=await api(folder?"import.folder":"import.preview",{source,fileToken:file.token});
-      return {...data,filename:file.name};
+      match=matchOption.firstChild.checked;commands=cmdOption.firstChild.checked;
+      const migration=source==="FinalShell"?{matchKeys:match,previewCommands:commands}:{};
+      const data=await api(folder?"import.folder":"import.preview",{source,fileToken:file.token,...migration});
+      return {...data,filename:file.name,source};
     },{ready:finish=>{backup.onclick=()=>finish("backup");}});
     if(!preview)return;
     if(preview==="backup")return restoreWorkspace();
@@ -42,16 +50,129 @@ async function importCenter(){
   }
 }
 
+// One decision per source identity. The service holds the actual paths, including manual replacements.
+function finalShellChoices(preview,selected,refresh){
+  const groups=new Map(),panel=el("div","importKeys");
+  const status={match:"已匹配",reuse:"复用工作区私钥",locked:"需要口令",missing:"未找到私钥",conflict:"同一编号有多把私钥",invalid:"格式不支持"};
+  const canUse=k=>["match","reuse","locked"].includes(k.kind);
+  let picking=false;
+  for(const key of preview.keyGroups||[])groups.set(key.token,{key,mode:canUse(key)?"auto":"skip",rows:[]});
+  for(const row of preview.rows)if(row.keyToken)groups.get(row.keyToken).rows.push(row);
+  function controls(group){
+    const {key}=group;
+    const names=el("span","keyTargets"),title=el("b",""),print=el("span","keyPrint");
+    const password=secret(uiText("私钥口令"));
+    password.setAttribute("aria-label",uiText("私钥口令"));
+    const selectKey=select([],null);
+    selectKey.setAttribute("aria-label",uiText("匹配私钥"));
+    const browse=btn(uiText("选择文件…"),async()=>{
+      if(picking)return;
+      picking=true;
+      try{
+        const file=await api("app.pick",{kind:"key"});
+        if(!file)return;
+        const replacement=await api("import.key",{fileToken:file.token,previewId:preview.previewId,token:key.token});
+        Object.assign(key,replacement);group.mode="auto";password.value="";fill();refresh();
+      }catch(error){$("problem").textContent=error.message;}
+      finally{picking=false;}
+    });
+    const container=el("div","importKey",el("div","keySummary",title,names,print),selectKey,browse,password);
+    function sync(){
+      const active=group.mode==="auto"?key:app.state.keys.find(k=>k.id===group.mode);
+      const fingerprint=active?.fingerprint;
+      print.textContent=fingerprint?"SHA-256  "+fingerprint.slice(0,16)+"…":"";
+      print.title=fingerprint||"";
+      password.hidden=key.kind!=="locked"||group.mode!=="auto";
+      if(password.hidden)password.value="";
+      container.classList.toggle("attention",group.mode==="skip");
+    }
+    function fill(){
+      title.textContent=uiText(status[key.kind])+" · "+key.name;
+      selectKey.replaceChildren();
+      if(canUse(key))selectKey.add(new Option(uiText(key.kind==="reuse"?"使用已有私钥":"导入并关联")+" · "+key.name,"auto"));
+      selectKey.add(new Option(uiText("暂不关联"),"skip"));
+      // Avoid constructing a full copy of the vault selector for every row in a large migration.
+      const expand=()=>{
+        selectKey.onfocus=selectKey.onpointerdown=null;
+        for(const managed of app.state.keys)selectKey.add(new Option(managed.name,managed.id));
+      };
+      if(app.state.keys.length<32)expand();
+      else selectKey.onfocus=selectKey.onpointerdown=expand;
+      selectKey.value=group.mode;
+      sync();
+    }
+    selectKey.onchange=()=>{group.mode=selectKey.value;sync();refresh();};
+    fill();
+    return {container,names,password};
+  }
+  function update(){
+    let visible=0;
+    for(const group of groups.values()){
+      const checked=group.rows.filter(r=>selected.has(r.index));
+      if(!checked.length){
+        if(group.view){group.view.password.value="";group.view.container.hidden=true;}
+        continue;
+      }
+      if(!group.view){group.view=controls(group);panel.append(group.view.container);}
+      group.view.container.hidden=false;
+      group.view.names.textContent=checked.slice(0,3).map(r=>r.name).join(" · ")+(checked.length>3?" … ("+checked.length+")":"");
+      group.view.names.title=checked.map(r=>r.name).join("\n");
+      visible++;
+    }
+    panel.hidden=!visible;
+  }
+  function choices(){
+    if(picking)throw new Error(uiText("请完成私钥选择。"));
+    const items=[];
+    for(const {key,mode,rows,view} of groups.values()){
+      const targets=rows.filter(r=>selected.has(r.index));
+      if(!targets.length)continue;
+      if(mode==="skip"){
+        if(targets.some(r=>r.repair))throw new Error(uiText("请为待补配的连接选择私钥，或取消勾选该连接。"));
+        continue;
+      }
+      const item={token:key.token};
+      if(mode!=="auto")item.keyId=mode;
+      else if(key.kind==="locked"){
+        if(!view.password.value)throw new Error(uiText("请输入私钥口令，或选择暂不关联。"));
+        item.passphrase=view.password.value;
+      }
+      items.push(item);
+    }
+    return items;
+  }
+  function note(row){
+    const group=groups.get(row.keyToken);
+    let details=row.note;
+    if(group){
+      const name=group.mode==="auto"?group.key.name:app.state.keys.find(k=>k.id===group.mode)?.name;
+      const other=details.split("、").filter(n=>n!=="需选择私钥").map(uiText);
+      details=[name?(row.repair?name:uiText("私钥")+" · "+name):uiText("需选择私钥"),...other].join(" · ");
+    }
+    return [row.repair?uiText("只补配私钥"):"",details].filter(Boolean).join(" · ");
+  }
+  return {panel,update,choices,note,clear(){for(const group of groups.values())if(group.view)group.view.password.value="";}};
+}
+
 async function reviewConnections(preview){
   const {rows,previewId,filename,warning,duplicates,invalid,unsupported}=preview;
-  const counts=paragraph(filename+"　·　可导入 "+rows.length+"　重复 "+duplicates+"　无效 "+invalid+"　不支持 "+unsupported);
-  const notice=paragraph([warning,"密码、私钥和启动命令不会迁移。原有连接及回收站中的重复记录已跳过。"].filter(Boolean).join("\n"),"importNotice");
-  if(!rows.length)return modal("未找到新连接",[counts,notice,paragraph("请检查所选格式和文件内容，或选择其他配置。")],
+  const repairs=rows.filter(r=>r.repair).length,commands=preview.commands;
+  const counts=paragraph(filename+"　·　"+uiText("可导入")+" "+(rows.length-repairs)+(repairs?"　"+uiText("只补配私钥")+" "+repairs:"")+
+    "　"+uiText("重复")+" "+duplicates+"　"+uiText("无效")+" "+invalid+"　"+uiText("不支持")+" "+unsupported);
+  const pickCommands=commands?.canAdd?check(uiText("导入快捷命令")+" · "+uiText("新增命令")+" "+commands.newCommands+
+    "　"+uiText("新增分组")+" "+commands.newGroups+"　"+uiText("重复")+" "+commands.duplicates+"　"+uiText("跳过")+" "+commands.skipped,!rows.length):null;
+  if(pickCommands)pickCommands.classList.add("importCommands");
+  const pickSettings=preview.canImportSettings?check(uiText("采用 FinalShell 的字体、快捷键和关闭窗口偏好")):null;
+  if(pickSettings)pickSettings.classList.add("importSettings");
+  const policy=preview.source==="FinalShell"?"仅关联勾选的连接。不会导入登录密码，也不会执行快捷命令。":"密码、私钥和启动命令不会迁移。原有连接及回收站中的重复记录已跳过。";
+  const notice=paragraph([warning,...(preview.migrationWarning||"").split("\n").map(uiText),uiText(policy)].filter(Boolean).join("\n"),"importNotice");
+  if(!rows.length&&!pickCommands&&!pickSettings)return modal("未找到新连接",[counts,notice,paragraph("请检查所选格式和文件内容，或选择其他配置。")],
     "重新选择",()=>"again",{cancelText:"关闭"});
 
   const selected=new Set(rows.map(row=>row.index)),find=field("","筛选名称、地址、用户名或分组","search");
   find.setAttribute("aria-label","筛选预览连接");find.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
   const all=check("全选筛选结果"),summary=el("b"),list=el("div","importRows"),pageInfo=el("span","hint");
+  const keys=finalShellChoices(preview,selected,()=>render(true));
   const size=80,prev=btn("上一页",()=>{page--;render();}),next=btn("下一页",()=>{page++;render();});
   let filtered=rows,page=0;
   function update(){
@@ -59,24 +180,27 @@ async function reviewConnections(preview){
     all.firstChild.disabled=!filtered.length;
     all.firstChild.checked=marked>0&&marked===filtered.length;
     all.firstChild.indeterminate=marked>0&&marked<filtered.length;
-    summary.textContent="已选 "+selected.size+" / "+rows.length;
+    summary.textContent=uiText("已选")+" "+selected.size+" / "+rows.length;
+    keys.update();
   }
-  function render(){
+  function render(keepScroll=false){
     const start=page*size,visible=filtered.slice(start,start+size);
     prev.disabled=!page;next.disabled=start+size>=filtered.length;
     pageInfo.textContent=visible.length?(start+1)+"–"+(start+visible.length)+" / "+filtered.length:"0 条";
-    list.replaceChildren();list.scrollTop=0;
+    const scroll=keepScroll?list.scrollTop:0;
+    list.replaceChildren();
     if(!visible.length)list.append(paragraph("没有匹配的连接。"));
     for(const row of visible){
       const input=Object.assign(el("input"),{type:"checkbox",checked:selected.has(row.index)});
       input.onchange=()=>{if(input.checked)selected.add(row.index);else selected.delete(row.index);update();};
       const address=(row.username?row.username+"@":"")+endpoint(row);
       const meta=[row.folder||"未分组",row.notes].filter(Boolean).join(" · ");
+      const note=keys.note(row);
       const details=el("div","fill",el("div","importAddress",el("b","",row.name),el("span","",address)),
-        paragraph(meta),row.note?paragraph(row.note,"importAttention"):null);
+        paragraph(meta),note?paragraph(note,row.keyToken?"importKeyNote":"importAttention"):null);
       list.append(el("label","check",input,serverIcon(row),details));
     }
-    update();
+    list.scrollTop=scroll;update();
   }
   all.firstChild.onchange=()=>{
     for(const r of filtered)if(all.firstChild.checked)selected.add(r.index);else selected.delete(r.index);
@@ -88,23 +212,35 @@ async function reviewConnections(preview){
     page=0;render();
   };
   render();
-  let committed=false;
+  let committed=false,assigned;
   try{
-    const result=await modal("预览连接",[counts,find,el("div","bar",all,el("div","fill"),summary),list,
-      rows.length>size?el("div","bar",pageInfo,el("div","fill"),prev,next):null,notice],"导入选中",async mode=>{
+    const result=await modal("预览连接",[counts,rows.length?find:null,rows.length?el("div","bar",all,el("div","fill"),summary):null,rows.length?list:null,
+      rows.length>size?el("div","bar",pageInfo,el("div","fill"),prev,next):null,keys.panel,pickCommands,pickSettings,notice],"导入选中",async mode=>{
       if(mode==="alt")return "again";
-      if(!selected.size)throw new Error("请至少勾选一条连接。");
-      await mutate("import.apply",{previewId,indexes:[...selected]});
+      const includeCommands=!!pickCommands?.firstChild.checked;
+      const includeSettings=!!pickSettings?.firstChild.checked;
+      if(!selected.size&&!includeCommands&&!includeSettings)throw new Error(uiText("请勾选要导入的内容。"));
+      const keyChoices=keys.choices();
+      assigned=new Set(keyChoices.map(entry=>entry.token));
+      await mutate("import.apply",{previewId,indexes:[...selected],keyChoices,includeCommands,includeSettings});
+      keys.clear();
       committed=true;
       return "done";
     },{wide:true,alternative:"重新选择"});
     if(committed){
       if(!app.active){app.group=null;app.filter=$("search").value="";renderTree();renderHome();}
-      const pending=rows.filter(r=>selected.has(r.index)&&r.note).length;
-      notify("已导入 "+selected.size+" 条连接。"+(pending?pending+" 条需要补充连接设置。":""));
+      const repaired=rows.filter(r=>r.repair&&selected.has(r.index)).length;
+      const summary=[uiText("新增连接")+" "+(selected.size-repaired)];
+      if(repaired)summary.push(uiText("已补配私钥")+" "+repaired);
+      if(pickCommands?.firstChild.checked)summary.push(uiText("新增命令")+" "+commands.newCommands);
+      if(pickSettings?.firstChild.checked)summary.push(uiText("已导入终端设置"));
+      const pending=rows.filter(r=>selected.has(r.index)&&r.note.split("、").some(t=>t&&!(t==="需选择私钥"&&assigned.has(r.keyToken)))).length;
+      if(pending)summary.push(uiText("待补充设置")+" "+pending);
+      notify(summary.join("　·　"));
     }
     return result;
   }finally{
+    keys.clear();
     if(!committed)await api("import.cancel",{previewId});
   }
 }

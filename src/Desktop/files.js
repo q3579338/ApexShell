@@ -37,7 +37,7 @@ function syncFileSelection(t){
   }
   $("fileAll").checked=!!items.length&&items.length===view.visible.length;
   $("fileAll").indeterminate=!!items.length&&items.length<view.visible.length;
-  $("download").disabled=!items.length||!!app.transfer||!!t.listing;
+  $("download").disabled=!items.length||!canQueue(t)||!!t.listing;
   $("download").title=items.length?"下载选中的 "+items.length+" 项":"下载所选项目";
   $("fileCount").textContent=(items.length?"选中 "+items.length+" · ":"")+view.visible.length+" / "+(t.listed?.length||0);
 }
@@ -46,7 +46,7 @@ function renderFiles(){
   const wrap=$("entries");wrap.replaceChildren();
   for(const name of ["up","homeFolder","reload","path"])$(name).disabled=!live||!!t?.listing;
   if(document.activeElement!==$("path")||t?.listing)$("path").value=t?.dir||"";
-  $("upload").disabled=!live||!t.dir||!!app.transfer||!!t.listing;
+  $("upload").disabled=!live||!t.dir||!canQueue(t)||!!t.listing;
   $("download").disabled=true;
   $("fileMessage").textContent=!live?"SSH 连接成功后可浏览远端目录。":
     t.listing?"正在读取目录…":t.fileError||(!t.listed?.length?"目录为空":"");
@@ -141,31 +141,90 @@ async function transfer(method,args,message,job){
     tabDetails();
   }
 }
+function canQueue(t){
+  return !!t&&!t.moving&&!t.closing&&t.stage==="connected"&&app.tabs.get(t.id)===t&&
+    (fileUI.batch?fileUI.batch.tab===t&&!fileUI.batch.cancelled:!app.transfer);
+}
+function cancelQueued(row){
+  row.state="已取消";row.pending=false;row.held=false;row.job=null;
+}
+function hasUnfinishedFiles(t){
+  return !!t.browser?.jobs?.some(row=>row.job||row.pending||row.work);
+}
+function endFileQueue(t){
+  if(!t.browser?.jobs||!hasUnfinishedFiles(t))return;
+  let remaining=0;
+  for(const row of t.browser.jobs){
+    if(!row.job&&!row.pending&&!row.work)continue;
+    remaining++;
+    if(!row.work)cancelQueued(row);
+  }
+  if(fileUI.batch?.tab===t)fileUI.batch.interrupted=true;
+  notify(t.server.name+" · "+uiText("连接已断开，请重连后重新添加未完成的传输。")+" ("+remaining+")");
+}
 async function runFileQueue(t,jobs,skipped=0){
-  if(app.transfer||t.stage!=="connected"||app.tabs.get(t.id)!==t)throw new Error("当前会话不可用或正在传输。");
-  const view=fileView(t),work={cancelled:false};
-  const rows=jobs.map(j=>({name:j.name,state:"排队中",work}));
-  view.jobs=[...rows,...view.jobs.slice(0,60)];
-  let completed=0;
+  if(!canQueue(t))throw new Error("当前会话不可用或正在传输。");
+  const view=fileView(t);
+  const previous=view.jobs.filter(r=>r.job);
+  if(previous.length+jobs.length>1024)throw new Error(uiText("传输队列已满，请等待或清理未完成任务。"));
+  const paths=new Set(previous.map(r=>r.job.args.remotePath).filter(Boolean));
+  for(const job of jobs)if(job.method.startsWith("sftp.upload")){
+    if(paths.has(job.args.remotePath))throw new Error(uiText("已有任务使用这个目标路径。"));
+    paths.add(job.args.remotePath);
+  }
+  const rows=jobs.map(job=>({name:job.name,job,state:"排队中",pending:true}));
+  view.jobs=[...previous,...rows,...view.jobs.filter(r=>!r.job).slice(0,60)];
+  if(fileUI.batch){fileUI.batch.skipped+=skipped;notify(uiText("已加入传输队列。"));return;}
+  return drainFileQueue(t,skipped);
+}
+async function drainFileQueue(t,skipped=0){
+  if(!canQueue(t)||fileUI.batch)return;
+  const view=fileView(t),work=fileUI.batch={tab:t,cancelled:false,skipped};
+  let completed=0,failed=0,processed=0,changed=false;
   try{
-    for(const [i,job] of jobs.entries()){
-      if(work.cancelled||t.stage!=="connected")break;
-      const row=rows[i];
-      row.state="传输中";row.order=(i+1)+"/"+jobs.length;
+    while(!work.cancelled&&t.stage==="connected"&&app.tabs.get(t.id)===t){
+      const row=view.jobs.find(r=>r.pending&&!r.held);
+      if(!row)break;
+      const job=row.job;
+      row.pending=false;row.work=work;row.paused=false;row.switching=null;row.progress="";
+      row.state="传输中";row.order=(++processed)+"/"+(processed+view.jobs.filter(r=>r.pending).length);
+      changed||=job.method.startsWith("sftp.upload");
       try{
         const result=await transfer(job.method,{...job.args,sessionId:t.id,progress:true},job.name,row);
-        completed+=result.completed;skipped+=result.skipped;
+        completed+=result.completed;work.skipped+=result.skipped;
         row.state="已完成"+(result.skipped?"，跳过 "+result.skipped+" 项":"");
-      }catch(e){row.state=work.cancelled?"已取消":"失败 · "+e.message;throw e;}
+        row.job=null;
+      }catch(e){
+        if(work.cancelled||row.cancelled)cancelQueued(row);
+        else{row.state="失败 · "+e.message;failed++;}
+      }finally{row.work=null;}
     }
-    notify((work.cancelled?"已取消剩余任务。":"传输完成。")+" 已处理 "+completed+" 项，跳过 "+skipped+" 项。");
+    if(work.interrupted||t.stage!=="connected"||app.tabs.get(t.id)!==t){
+      if(!work.interrupted)endFileQueue(t);
+      for(const row of view.jobs)if(row.job)cancelQueued(row);
+      return;
+    }
+    notify((work.cancelled?"已取消剩余任务。":view.jobs.some(r=>r.held)?"仍有已暂停的任务。":"传输完成。")+
+      " 已处理 "+completed+" 项，跳过 "+work.skipped+" 项。"+(failed?uiText("失败")+" "+failed+" · "+uiText("请在传输队列中重试。"):""));
   }finally{
-    for(const row of rows)if(row.state==="排队中")row.state="未执行";
-    if(jobs.some(j=>j.method.startsWith("sftp.upload"))&&t.dir)await listFiles(t,t.dir);
+    fileUI.batch=null;
+    if(work.cancelled)for(const row of view.jobs)if(row.pending)cancelQueued(row);
+    if(changed&&t.dir&&t.stage==="connected")await listFiles(t,t.dir);
+    else renderFiles();
   }
 }
+async function retryFileJob(t,row){
+  if(!canQueue(t)||!row.job||row.pending||row.work)return;
+  const job=row.job,paths=job.args.remotePaths||[job.args.remotePath];
+  if(!await ask(uiText("重试传输"),t.server.name+"　"+row.name+"\n"+paths.join("\n")+"\n"+
+    uiText("从头重试，跳过已有文件。"),uiText("重试")))return;
+  if(!canQueue(t)||job!==row.job||row.pending||row.work||!fileView(t).jobs.includes(row))return;
+  row.job={...job,args:{...job.args,replace:false}};
+  row.pending=true;row.state="排队中";
+  if(!fileUI.batch)await drainFileQueue(t);
+}
 async function download(t,f){
-  if(!t||!f||app.transfer)return;
+  if(!canQueue(t)||!f)return;
   const selected=selectedFiles(t),items=selected.includes(f)?selected:[f];
   if(items.some(x=>x.symbolicLink))throw new Error("请直接选择普通文件或目录，不跟随符号链接。");
   const many=items.length>1||f.directory;
@@ -176,7 +235,7 @@ async function download(t,f){
   await runFileQueue(t,[{method:many?"sftp.downloadMany":"sftp.download",name:"下载 "+(many?items.length+" 项":f.name),args:{...args,fileToken:file.token}}]);
 }
 async function upload(t,folder=false,dropped){
-  if(!t?.dir||app.transfer)return;
+  if(!t?.dir||!canQueue(t))return;
   const dir=t.dir,listed=t.listed;
   const picked=dropped||await api("app.pick",folder?{kind:"sourceFolder"}:{kind:"source",multiple:true});
   if(!picked)return;

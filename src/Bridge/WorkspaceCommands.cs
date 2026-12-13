@@ -29,11 +29,13 @@ internal sealed partial class WorkspaceHost
         private sealed record Legacy(List<Command>? Snippets);
         private readonly string path;
         private readonly PortableVault vault;
+        private byte[]? libraryHash;
         private Library library = new([], [], "", 257, 328);
         public string? Error { get; }
         public object[] Items => library.Items.Select(c => new { c.Id, c.GroupId, c.Name, c.Text, c.AppendReturn }).ToArray();
         public object[] Groups => library.Groups.Select(g => new { g.Id, g.Name }).ToArray();
         public int Count => library.Items.Count;
+        public object Layout => new { library.Selected, library.Width, library.Height };
 
         public WorkspaceCommands(string directory, PortableVault vault)
         {
@@ -66,9 +68,59 @@ internal sealed partial class WorkspaceHost
 
         private T Read<T>(string file) where T : class
         {
-            var plain = vault.Unprotect(File.ReadAllBytes(file), Path.GetFileName(file));
+            var data = File.ReadAllBytes(file);
+            if (file == path) libraryHash = SHA256.HashData(data);
+            var plain = vault.Unprotect(data, Path.GetFileName(file));
             try { return JsonSerializer.Deserialize<T>(plain) ?? throw new InvalidDataException(); }
             finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+
+        public (int NewGroups, int NewCommands, int Duplicates) PreviewFinalShell(LegacyCommandSet incoming) =>
+            MergeFinalShell(incoming, apply: false);
+
+        public void ImportFinalShell(LegacyCommandSet incoming) => MergeFinalShell(incoming, apply: true);
+
+        private (int NewGroups, int NewCommands, int Duplicates) MergeFinalShell(LegacyCommandSet incoming, bool apply)
+        {
+            if (Error != null) throw new IOException(Error);
+            var groups = library.Groups.Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+            var sources = library.Items.Select(c => (c.SourceGroupId ?? c.GroupId, c.SourceId ?? c.Id)).ToHashSet();
+            // Moving a shortcut preserves its original identity but may occupy a different group's local ID.
+            var moved = library.Items.Where(c => c.SourceGroupId != null || c.SourceId != null)
+                .Select(c => (c.GroupId, c.Id)).ToHashSet();
+            var next = apply ? library with { Groups = [.. library.Groups], Items = [.. library.Items] } : null;
+            int addedGroups = 0, added = 0, duplicates = 0;
+            foreach (var group in incoming.Groups)
+            {
+                if (groups.Add(group.Id))
+                {
+                    addedGroups++;
+                    next?.Groups.Add(new(group.Id, group.Name));
+                }
+                foreach (var item in group.Items)
+                {
+                    if (!sources.Add((group.Id, item.Id))) { duplicates++; continue; }
+                    added++;
+                    if (next == null) continue;
+                    next.Items.Add(moved.Contains((group.Id, item.Id))
+                        ? new(item.Name, item.Text, Guid.NewGuid().ToString("N"), group.Id, item.AppendReturn, group.Id, item.Id)
+                        : new(item.Name, item.Text, item.Id, group.Id, item.AppendReturn));
+                }
+            }
+            if (next != null && (addedGroups > 0 || added > 0))
+            {
+                bool first = !library.Groups.Any(g => g.Id.StartsWith("fs:", StringComparison.Ordinal));
+                var selected = first && groups.Contains(incoming.Selected) ? incoming.Selected : library.Selected;
+                next = next with
+                {
+                    Selected = groups.Contains(selected) ? selected : next.Groups.FirstOrDefault()?.Id ?? "",
+                    Width = first && incoming.SidebarWidth >= 175 ? incoming.SidebarWidth : library.Width,
+                    Height = first && incoming.BottomHeight >= 135 ? incoming.BottomHeight : library.Height
+                };
+                Save(next);
+                library = next;
+            }
+            return (addedGroups, added, duplicates);
         }
 
         public void Edit(string method, JsonElement args)
@@ -138,13 +190,24 @@ internal sealed partial class WorkspaceHost
             try
             {
                 var encrypted = vault.Protect(plain, Path.GetFileName(path));
+                var hash = SHA256.HashData(encrypted);
                 using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     file.Write(encrypted);
                     file.Flush(true);
                 }
-                if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
-                else File.Move(temp, path);
+                if (libraryHash == null) File.Move(temp, path);
+                else
+                {
+                    // Do not replace a library changed or damaged since this session read it.
+                    if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                        throw new IOException("快捷命令库不能使用链接。");
+                    using (var current = File.OpenRead(path))
+                        if (!SHA256.HashData(current).AsSpan().SequenceEqual(libraryHash))
+                            throw new IOException("快捷命令库已更改，请重新打开工作区。");
+                    File.Replace(temp, path, path + ".bak");
+                }
+                libraryHash = hash;
             }
             finally
             {

@@ -15,7 +15,8 @@ public sealed class FinalShellKeyImport : IDisposable
     public HashSet<string> DeclaredReferences { get; } = new(StringComparer.Ordinal);
     public int Skipped { get; private set; }
 
-    public static FinalShellKeyImport Read(string folder, IReadOnlyList<ReferencedKeyFile> files)
+    public static FinalShellKeyImport Read(string folder, IReadOnlyList<ReferencedKeyFile> files,
+        IReadOnlySet<string>? allowedReferences = null)
     {
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         if (Path.GetFileName(root).Equals("conn", StringComparison.OrdinalIgnoreCase))
@@ -23,6 +24,18 @@ public sealed class FinalShellKeyImport : IDisposable
         var batch = new FinalShellKeyImport();
         try
         {
+            if (File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("请选择真实的 FinalShell 目录。");
+            long total = 0;
+            void Append(string reference, string name, byte[] bytes)
+            {
+                if ((total += bytes.Length) > 32L * 1024 * 1024 || batch.keys.Count >= 10000)
+                {
+                    CryptographicOperations.ZeroMemory(bytes);
+                    throw new IOException("私钥总量过大，请分批导入。");
+                }
+                batch.keys.Add(new(reference, name, bytes));
+            }
             var config = Inside(root, root, "config.json");
             if (config != null)
             {
@@ -35,18 +48,20 @@ public sealed class FinalShellKeyImport : IDisposable
                     {
                         if (record.ValueKind != JsonValueKind.Object || Field(record, "delete_time") is not ("" or "0")) continue;
                         string id = Field(record, "id"), name = Field(record, "name");
+                        if (allowedReferences != null && (id.Length == 0 || !allowedReferences.Contains("key/" + id))) continue;
                         if (id.Length > 0) batch.DeclaredReferences.Add("key/" + id);
                         var bytes = Unpack(Field(record, "key_data")) ?? ReadFile(root, root, Field(record, "private_key_path", "key_path", "identity_file"));
                         if (bytes == null) { batch.Skipped++; continue; }
                         // Entries without an ID are available in the library but cannot bind a connection by name.
-                        batch.keys.Add(new(id.Length > 0 ? "key/" + id : "", name.Length > 0 ? name : "SSH 私钥", bytes));
+                        Append(id.Length > 0 ? "key/" + id : "", name.Length > 0 ? name : "SSH 私钥", bytes);
                     }
             }
             foreach (var file in files.Distinct())
             {
+                if (allowedReferences != null && !allowedReferences.Contains(file.Reference)) continue;
                 var bytes = ReadFile(root, file.Directory, file.File) ?? ReadFile(root, root, file.File);
                 if (bytes == null) { batch.Skipped++; continue; }
-                batch.keys.Add(new(file.Reference, file.Name, bytes));
+                Append(file.Reference, file.Name, bytes);
             }
             return batch;
         }
@@ -66,6 +81,13 @@ public sealed class FinalShellKeyImport : IDisposable
         if (string.IsNullOrWhiteSpace(value)) return null;
         try
         {
+            // Relative Windows paths can travel with a copied folder. Never reinterpret a drive or UNC path.
+            if (!OperatingSystem.IsWindows())
+            {
+                if (value.Contains(':') || value.StartsWith('\\')) return null;
+                value = value.Replace('\\', '/');
+            }
+            else if (value.StartsWith(@"\\", StringComparison.Ordinal) || value.AsSpan(Math.Min(value.Length, 2)).Contains(':')) return null;
             var full = Path.GetFullPath(value, relativeTo);
             string relative = Path.GetRelativePath(root, full);
             if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;

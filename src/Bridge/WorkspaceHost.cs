@@ -22,7 +22,7 @@ internal sealed partial class WorkspaceHost : IDisposable
         public WorkspaceStore Store { get; }
         public PortableCredentials Credentials { get; }
         public SshKeyLibrary Keys { get; }
-        public WorkspaceCommands Commands { get; }
+        public WorkspaceCommands Commands { get; set; }
         public Workspace Workspace { get; set; }
         public SshTransport Transport { get; }
 
@@ -88,6 +88,10 @@ internal sealed partial class WorkspaceHost : IDisposable
             case "node.delete": DeleteNode(args); break;
             case "node.apply": ApplyNodes(args, clear: false); break;
             case "node.clear": ApplyNodes(args, clear: true); break;
+            case "commandHistory.list":
+            case "commandHistory.record":
+            case "commandHistory.toggle":
+            case "commandHistory.clear": return ManualHistory(method, args);
             case "history.visit":
             case "history.list":
             case "history.clear": return Recent(method, args);
@@ -104,6 +108,7 @@ internal sealed partial class WorkspaceHost : IDisposable
                 }
                 Vault.ChangePassword(path, Flag(args, "remove") ? null : next);
                 break;
+            case "settings.background": return ReadBackground(args)!;
             case "settings.save": SaveOptions(args); break;
             case "server.move": MoveServers(args); break;
             case "server.save": SaveServer(args); break;
@@ -113,6 +118,7 @@ internal sealed partial class WorkspaceHost : IDisposable
             case "group.delete": Delete(args, group: true); break;
             case "import.preview":
             case "import.folder": return PreviewImport(method, args);
+            case "import.key": return PickFinalShellKey(args);
             case "import.apply": ApplyImport(args); break;
             case "import.cancel": return CancelImport(args);
             case "key.rename":
@@ -202,6 +208,7 @@ internal sealed partial class WorkspaceHost : IDisposable
                 Usage = ws!.Servers.Count(s => s.ManagedKeyId == k.Id), TrashUsage = ws!.DeletedServers.Count(s => s.ManagedKeyId == k.Id) }).ToArray() ?? [],
             Commands = active?.Commands.Items ?? [],
             CommandGroups = active?.Commands.Groups ?? [],
+            CommandLayout = active?.Commands.Layout,
             CommandError = active?.Commands.Error
         };
     }

@@ -39,6 +39,80 @@ public sealed class SshKeyLibrary
 
     public SshKeyInfo Import(string name, byte[] bytes, string? passphrase) => Store(null, name, bytes, passphrase, true);
 
+    internal static SshKeyInfo Describe(string name, byte[] bytes, string? passphrase = null)
+    {
+        using var parsed = Parse(bytes, passphrase);
+        var algorithm = parsed.HostKeyAlgorithms.First();
+        string type = algorithm.Name switch
+        {
+            "ssh-ed25519" => "Ed25519",
+            var value when value.Contains("rsa", StringComparison.OrdinalIgnoreCase) => "RSA",
+            var value when value.StartsWith("ecdsa-", StringComparison.Ordinal) => "ECDSA",
+            var value => value
+        };
+        return new(Guid.NewGuid(), name, type, type == "Ed25519" ? 256 : parsed.Key.KeyLength,
+            Convert.ToHexString(SHA256.HashData(algorithm.Data)), Convert.ToHexString(SHA256.HashData(bytes)));
+    }
+
+    private void RequireCurrent(List<StoredKey> keys)
+    {
+        var index = Entries;
+        if (keys.Count != index.Count || keys.Any(k => !index.TryGetValue(k.Info.Id, out var info) || info != k.Info))
+            throw new IOException("工作区密钥库已变化，请重新打开工作区后导入。");
+    }
+
+    // Validate all selected keys before one vault write. The migration scope owns the borrowed buffers.
+    internal Dictionary<string, Guid> ImportBatch(IEnumerable<(FinalShellKey Source, string? Passphrase)> selected)
+    {
+        lock (gate)
+        {
+            var keys = Read();
+            int previous = keys.Count;
+            try
+            {
+                RequireCurrent(keys);
+                var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
+                var names = keys.Select(k => k.Info.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var known = keys.GroupBy(k => k.Info.Fingerprint).ToDictionary(g => g.Key, g => g.First().Info);
+                var digests = keys.GroupBy(k => k.Info.FileDigest).ToDictionary(g => g.Key, g => g.First().Info);
+                foreach (var (source, passphrase) in selected)
+                {
+                    string digest = Convert.ToHexString(SHA256.HashData(source.Bytes));
+                    if (!digests.TryGetValue(digest, out var info))
+                    {
+                        var parsed = Describe(source.Name, source.Bytes, passphrase);
+                        if (!known.TryGetValue(parsed.Fingerprint, out info))
+                        {
+                            string label = parsed.Name;
+                            for (int suffix = 2; !names.Add(label); suffix++) label = $"{parsed.Name} ({suffix})";
+                            info = parsed with { Name = label };
+                            keys.Add(new(info, source.Bytes, string.IsNullOrEmpty(passphrase) ? null : passphrase));
+                            known.Add(info.Fingerprint, info);
+                        }
+                        digests.Add(digest, info);
+                    }
+                    result.Add(source.Reference, info.Id);
+                }
+                if (keys.Count != previous) Persist(keys);
+                return result;
+            }
+            finally
+            {
+                for (int i = 0; i < previous; i++) CryptographicOperations.ZeroMemory(keys[i].File);
+            }
+        }
+    }
+
+    internal void Reload()
+    {
+        lock (gate)
+        {
+            var keys = Read();
+            try { Volatile.Write(ref metadata, Index(keys)); }
+            finally { Clear(keys); }
+        }
+    }
+
     private SshKeyInfo Store(Guid? existing, string name, byte[]? bytes, string? passphrase, bool reuse)
     {
         name = name.Trim();
@@ -48,17 +122,7 @@ public sealed class SshKeyLibrary
         {
             var digest = Convert.ToHexString(SHA256.HashData(bytes));
             if (reuse && Entries.Values.FirstOrDefault(k => k.FileDigest == digest) is { } known) return known;
-            using var parsed = Parse(bytes, passphrase);
-            var algorithm = parsed.HostKeyAlgorithms.First();
-            string type = algorithm.Name switch
-            {
-                "ssh-ed25519" => "Ed25519",
-                var value when value.Contains("rsa", StringComparison.OrdinalIgnoreCase) => "RSA",
-                var value when value.StartsWith("ecdsa-", StringComparison.Ordinal) => "ECDSA",
-                var value => value
-            };
-            material = new(existing ?? Guid.NewGuid(), name, type, type == "Ed25519" ? 256 : parsed.Key.KeyLength,
-                Convert.ToHexString(SHA256.HashData(algorithm.Data)), digest);
+            material = Describe(name, bytes, passphrase) with { Id = existing ?? Guid.NewGuid() };
         }
         lock (gate)
         {
@@ -126,10 +190,14 @@ public sealed class SshKeyLibrary
 
     private static PrivateKeyFile Parse(byte[] bytes, string? passphrase)
     {
+        // SSH.NET's encrypted PKCS#8 reader may otherwise try an empty password and throw a padding error.
+        if (string.IsNullOrEmpty(passphrase) && bytes.AsSpan().StartsWith("-----BEGIN ENCRYPTED PRIVATE KEY-----"u8))
+            throw new KeyPasswordRequiredException(new InvalidOperationException());
         using var stream = new MemoryStream(bytes, writable: false);
         try { return new PrivateKeyFile(stream, string.IsNullOrEmpty(passphrase) ? null : passphrase); }
         catch (SshPassPhraseNullOrEmptyException ex) { throw new KeyPasswordRequiredException(ex); }
-        catch (Exception ex) when (ex is SshException or CryptographicException or FormatException or ArgumentException or NotSupportedException or InvalidDataException)
+        catch (Exception ex) when (ex is SshException or CryptographicException or Org.BouncyCastle.Crypto.CryptoException or
+            FormatException or ArgumentException or NotSupportedException or InvalidDataException or InvalidOperationException or IOException)
         { throw new IOException(CoreMessages.T("无法打开私钥，请核对文件格式和私钥密码。"), ex); }
     }
 

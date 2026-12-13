@@ -13,6 +13,9 @@ public sealed record ConnectionCandidate(string Name, string Host, int Port, str
     public string? Notes { get; init; }
     public string Encoding { get; init; } = "utf-8";
     internal string? Origin { get; init; }
+    internal string? KeyReference { get; init; }
+    internal ReferencedKeyFile? KeyFile { get; init; }
+    internal Guid? RepairId { get; init; }
     internal bool HasForwards { get; init; }
     public string Note => string.Join("、", new[] { Proxy ? "需设置网络" : "", Key ? "需选择私钥" : "",
         User == "" && Protocol == ProtocolKind.Ssh ? "需填用户名" : "", HasForwards ? "需重设端口转发" : "" }.Where(s => s.Length > 0));
@@ -31,7 +34,7 @@ public static class ConnectionImport
     private static string SourceId(ConnectionSource source, ConnectionCandidate r) => r.Origin ?? $"client/{source}/" +
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Identity(r))));
 
-    public static ConnectionPreview Read(ConnectionSource source, string path, Workspace current)
+    public static ConnectionPreview Read(ConnectionSource source, string path, Workspace current, bool includeKeyRepairs = false)
     {
         var rows = new List<ConnectionCandidate>();
         int invalid = 0, unsupported = 0, duplicates = 0;
@@ -39,6 +42,14 @@ public static class ConnectionImport
         var existing = current.Servers.Concat(current.DeletedServers).ToArray();
         var logins = existing.Select(Login).ToHashSet();
         var ids = existing.Select(p => p.ImportId).ToHashSet();
+        var repairs = new Dictionary<string, ServerProfile>();
+        if (includeKeyRepairs && source == ConnectionSource.FinalShell)
+        {
+            foreach (var entry in existing.Where(s => s.ImportId != null).GroupBy(s => s.ImportId!))
+                if (entry.Count() == 1 && entry.First() is { Authentication: AuthenticationKind.PrivateKey, ManagedKeyId: null } profile &&
+                    string.IsNullOrWhiteSpace(profile.KeyPath) && !current.DeletedServers.Contains(profile))
+                    repairs.Add(entry.Key, profile);
+        }
         void Add(ConnectionCandidate row)
         {
             try
@@ -52,7 +63,12 @@ public static class ConnectionImport
                 row = row with { Host = host, Name = string.IsNullOrWhiteSpace(row.Name) ? host : row.Name.Trim(),
                     Folder = string.Join('/', Parts(row.Folder)), User = row.User.Trim() };
                 var id = SourceId(source, row);
-                if (ids.Contains(id) || !logins.Add(Identity(row))) { duplicates++; return; }
+                if (row.Key && repairs.Remove(id, out var target) && Login(target) == Identity(row))
+                {
+                    // A repair can only fill an empty key assignment on the original, unchanged login.
+                    row = row with { RepairId = target.Id, Name = target.Name, Notes = target.Notes };
+                }
+                else if (ids.Contains(id) || !logins.Add(Identity(row))) { duplicates++; return; }
                 ids.Add(id);
                 rows.Add(row);
                 if (rows.Count > 10000) throw new InvalidDataException(CoreMessages.T("一次最多预览 10000 条连接。"));
@@ -145,7 +161,7 @@ public static class ConnectionImport
         int.TryParse(value, out var number) ? number : -1;
     private static bool Set(string val) => val.Length > 0 && val != "0" && !IgnoreCase.Equals(val,"none");
 
-    // A metadata-only preview. Do not use the Windows migration path that also looks up key references.
+    // This parser records opaque references. Only the optional FinalShell migration resolves them.
     private static void FinalShell(string root, Action<ConnectionCandidate> add, ref int invalid, ref int unsupported)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
@@ -217,12 +233,18 @@ public static class ConnectionImport
                 bool rdp = protocol is "101" or "rdp";
                 bool NetworkReference(string key) => Get(key).ToLowerInvariant() is not ("" or "0" or "-1" or "null" or "none" or "false")
                     || obj.TryGetProperty(key,out var flag) && flag.ValueKind == JsonValueKind.True;
+                bool useKey = !rdp && Get("authentication_type") == "2";
+                var keyId = Get("secret_key_id");
+                var reference = keyId is "" or "0" or "-1" or "null" ? "connection/" + id : "key/" + keyId;
+                var keyPath = Get("private_key_path", "key_path", "identity_file");
                 var row = new ConnectionCandidate(name, Get("host","hostname"), Port(Get("port"),rdp ? 3389 : 22),
                     Get("user_name","username","user"), Protocol:rdp ? ProtocolKind.Rdp : ProtocolKind.Ssh,
-                    Key:!rdp && Get("authentication_type") == "2", Proxy:NetworkReference("proxy_id") ||
+                    Key:useKey, Proxy:NetworkReference("proxy_id") ||
                         NetworkReference("proxy_enabled") || NetworkReference("proxy_host") || NetworkReference("jump_server_id"))
                 {
                     Origin = "finalshell/server/" + id,
+                    KeyReference = useKey ? reference : null,
+                    KeyFile = useKey && keyPath.Length > 0 ? new(reference, name, keyPath, location) : null,
                     Encoding = TerminalEncodings.CanonicalName(Get("terminal_encoding")),
                     Notes = Get("remark","notes","note","description","comment","memo") is { Length: > 0 } note ? note : null,
                     HasForwards = obj.TryGetProperty("port_forwarding_list",out var list) &&
@@ -234,8 +256,11 @@ public static class ConnectionImport
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
             { invalid++; }
         }
+        var ambiguous = entries.GroupBy(e => e.Row.Origin).Where(g => g.Count() > 1 && g.Any(e => e.Row.Key))
+            .Select(g => g.Key).ToHashSet();
         foreach (var entry in entries.OrderBy(x => x.Order).ThenBy(x => x.Row.Name))
         {
+            if (ambiguous.Contains(entry.Row.Origin)) { invalid++; continue; }
             var parts = new Stack<string>();
             var seen = new HashSet<string>();
             var parent = entry.Parent;

@@ -9,6 +9,16 @@ function setState(next) {
     $("tree").replaceChildren();$("rows").replaceChildren();$("entries").replaceChildren();
     $("space").replaceChildren();$("heading").textContent="全部连接";status("");
   }
+  // Use the original selected command folder on unlock or first migration, but keep each open window independent.
+  const initialLibrary=next.commandGroups?.some(g=>g.id.startsWith("fs:"))&&!app.state?.commandGroups?.some(g=>g.id.startsWith("fs:"));
+  if(next.unlocked&&next.commandLayout&&(changed||initialLibrary)){
+    const {selected,width,height}=next.commandLayout;
+    app.commandGroup=selected;
+    if(next.commandGroups.some(g=>g.id.startsWith("fs:"))){
+      if(width>=175)document.documentElement.style.setProperty("--left",Math.min(innerWidth*.42,Math.max(200,width))+"px");
+      if(height>=135)document.documentElement.style.setProperty("--dock",Math.max(140,Math.min(height,innerHeight*.54))+"px");
+    }
+  }
   const refreshOptions=changed||JSON.stringify(app.state?.settings)!==JSON.stringify(next.settings);
   app.state=next;syncLanguage();
   if(changed){resetCommandDraft();$("context").hidden=true;$("context").replaceChildren();}

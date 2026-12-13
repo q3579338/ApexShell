@@ -9,22 +9,25 @@ const {Bridge} = require("./bridge.cjs");
 
 app.setName("ApexShell");
 const mac = process.platform === "darwin";
+const appearance=require("./appearance.cjs");
+const tray=require("./tray.cjs").createTrayController(require("electron"),path.join(__dirname,"icon.png"),mac);
 const page = pathToFileURL(path.join(__dirname,"index.html")).href;
 const repo = "https://github.com/q3579338/ApexShell";
 const methods = new Set([
+  "commandHistory.list","commandHistory.record","commandHistory.toggle","commandHistory.clear",
   "history.visit","history.list","history.clear","layout.load","workspace.password","workspace.state","workspace.create","workspace.unlock","workspace.lock","workspace.switch",
   "workspace.preview","workspace.restore","workspace.export","server.save","server.delete",
   "group.save","group.delete","trash.restore","key.import","command.save","command.delete","commandGroup.save","commandGroup.delete",
   "node.parse","node.details","node.save","node.delete","node.apply","node.clear","rdp.list","rdp.close",
   "session.zUpload","session.zDownload","session.zCancel","session.speed","session.stopProcess","session.ping","session.open","session.trust","session.input","session.resize","session.ack","session.close","session.monitor",
-  "settings.save","server.move","import.preview","import.folder","import.apply","import.cancel","key.rename","key.delete",
+  "settings.save","server.move","import.preview","import.folder","import.key","import.apply","import.cancel","key.rename","key.delete",
   "sftp.create","sftp.rename","sftp.remove","sftp.chmod","sftp.openText","sftp.saveText","sftp.downloadMany","sftp.uploadFolder",
   "sftp.pause","sftp.resume","sftp.list","sftp.upload","sftp.download","sftp.batchUpload","sftp.cancel"
 ]);
 const fileKinds = new Map([
   ["workspace.export","saveBackup"],["workspace.preview","backup"],["workspace.restore","backup"],
   ["session.zUpload","zUpload"],["session.zDownload","zDownload"],
-  ["import.preview","connections"],["import.folder","connectionFolder"],
+  ["import.preview","connections"],["import.folder","connectionFolder"],["import.key","key"],
   ["sftp.downloadMany","downloadFolder"],["sftp.uploadFolder","sourceFolder"],
   ["sftp.upload","source"],["sftp.download","download"],["sftp.batchUpload","source"],["key.import","key"]
 ]);
@@ -76,6 +79,7 @@ function finishRestore(target,completed){
 }
 function dropWindow(w){
   if(!windows.delete(w))return;
+  tray.dropped(w);
   const view=layouts.get(w);
   if(view?.tabs.length&&(!quitting||!exitSnapshot)){
     exitSnapshot=quitting;
@@ -234,6 +238,7 @@ async function dropFiles(event,paths){
 async function request(event,method,data) {
   const window=senderWindow(event);
   const args = {...data};
+  if(method==="app.background")return appearance.background(window,args,bridge);
   if(method==="app.measureNode")return measureNode(args.id);
   if(method==="app.search")return searchWindows(window,args);
   if(method==="app.matches")return collectHits(window,args);
@@ -364,8 +369,9 @@ async function request(event,method,data) {
     operations.set(op,window);
   }
   let result;
-  try{result=await bridge.request(method,args);}
+  try{result=method==="settings.save"?await appearance.save(window,args,bridge):await bridge.request(method,args);}
   finally{if(op&&!control)operations.delete(op);}
+  if(typeof result?.unlocked==="boolean")tray.update(result);
   if(method!=="workspace.state"&&typeof result?.unlocked==="boolean")relay({event:"workspace.changed",state:result},window);
   if(method==="rdp.close")relay({event:"rdp.changed"},window);
   if (["workspace.unlock","workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method)){picks.clear();layouts.clear();}
@@ -389,6 +395,7 @@ function createWindow(){
     });
     window.webContents.setAudioMuted(true);
     windows.add(window);
+    window.on("close",event=>tray.close(event,window,windows.size===1,quitting));
     window.once("closed",()=>dropWindow(window));
     window.webContents.once("did-fail-load",()=>finishRestore(window,false));
     window.webContents.once("render-process-gone",()=>{dropWindow(window);if(!window.isDestroyed())window.destroy();});
@@ -409,7 +416,8 @@ function createWindow(){
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance",()=>{ if(bridge)createWindow(); });
+  app.on("second-instance",()=>{ if(bridge&&!tray.restore())createWindow(); });
+  app.on("activate",()=>tray.restore());
   app.whenReady().then(()=>{
     const root=path.join(app.getPath("userData"),"Workspaces");
     const binary=path.join(process.resourcesPath,"bridge","ApexShell.Bridge"+(process.platform==="win32"?".exe":""));
@@ -424,9 +432,10 @@ else {
     ]) : null);
     createWindow();
   });
-  app.on("before-quit",()=>{quitting=true;});
+  app.on("before-quit",()=>{quitting=true;tray.restore();});
   app.on("window-all-closed",()=>app.quit());
   app.on("will-quit",()=>{
+    tray.clear();
     bridge?.close();
     if (rdpFolder) try {fs.rmSync(rdpFolder,{recursive:true,force:true});} catch {}
   });

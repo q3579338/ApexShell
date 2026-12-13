@@ -160,6 +160,7 @@ function ended(t,error){
   if(t.stage==="closed")return;
   clearZModem(t);
   t.stage="closed";t.listed=null;t.snapshot=null;
+  endFileQueue(t);
   const key=chordFor(hotkeys.find(a=>a[0]==="reconnect"));
   t.term.writeln("\r\n"+(error||"连接断开")+"  "+(key.virtualKey?"按 "+chordLabel(key)+" 或":"")+"点击「重新连接」。");
   renderTabs();if(currentTab()===t)tabDetails();
@@ -188,7 +189,7 @@ async function onBridge(message){
   if(message.event==="search.reveal")return revealTerminalMatch(message);
   if(message.event==="files.drop"){
     if(message.error)return notify(message.error);
-    if(!currentTab()?.dir||app.transfer||currentTab().listing||app.dock!=="files")return notify("请先打开目标目录并等待当前传输完成。");
+    if(!currentTab()?.dir||!canQueue(currentTab())||currentTab().listing||app.dock!=="files")return notify("请先打开目标目录并等待当前传输完成。");
     return upload(currentTab(),false,message.selected);
   }
   if(message.event==="layout.restore"){

@@ -29,7 +29,16 @@ process.on("uncaughtException",fail);
 process.on("unhandledRejection",fail);
 const backup=path.join(out,"transfer.apexbak"),local=path.join(out,"文档.txt");
 fs.writeFileSync(local,"SFTP loopback only");
-dialog.showOpenDialog=async(_,options)=>({filePaths:[options.title.includes("备份")?backup:local]});
+const source=path.join(out,"FinalShell-test"),conn=path.join(source,"conn"),replacement=path.join(out,"manual-example.pem");
+fs.mkdirSync(conn,{recursive:true});
+const createKey=()=>require("node:crypto").generateKeyPairSync("rsa",{modulusLength:2048}).privateKey.export({type:"pkcs1",format:"pem"});
+fs.writeFileSync(replacement,createKey());
+for(const [id,name,secret_key_id] of [["alpha","测试站 Alpha",1],["beta","测试站 Beta",1],["gamma","测试站 Gamma",2]])
+  fs.writeFileSync(path.join(conn,id+"_connect_config.json"),JSON.stringify({id,name,host:id+".example.org",user_name:"demo",authentication_type:2,secret_key_id}));
+let queueSource=local;
+dialog.showOpenDialog=async(_,options)=>({filePaths:[options.title.includes("备份")?backup:
+  options.title.includes("配置文件夹")?source:options.title.includes("本地私钥")?replacement:
+  options.title.includes("背景图片")?path.join(out,"connections.png"):queueSource]});
 dialog.showSaveDialog=async(_,options)=>({filePath:options.title.includes("备份")?backup:path.join(out,"received.txt")});
 let rdp=false,proxiedFile=null,rejectClient=false;
 shell.openPath=async file=>{
@@ -147,6 +156,15 @@ async function test(w){
   await click("#sendManual button");await modal("确认命令参数");await ok();await closed();
   await wait("commandBuffer.history.length===1");
   assert(await ev("document.querySelector('#manualCommand').value.includes('参数')"));
+  await ev("void configureCommandHistory()");await modal("工作区命令历史");await ok();await closed();
+  await ev("deliverCommand('fixture-history',true,false,true)");
+  await click("#cmdHistory");await modal("命令历史");
+  assert.equal(await ev("document.querySelector('.historyEntries button').textContent"),"fixture-history");
+  await ok();await closed();
+  await ev("void clearCommandHistory()");await modal("清空命令历史");await click("#actions .danger");await closed();
+  await ev("void configureCommandHistory()");await modal("工作区命令历史");await ok();await closed();
+  assert(await ev("historyContext().list(false).then(s=>!s.enabled&&!s.items.length)"));
+  log("PASS opt-in manual command history, recall, clear and stop");
   await ev("document.querySelector('#sendSaved select').value='all';void 0");
   await click("#sendSaved button");await modal("确认群发");await shot("broadcast");
   assert.equal(await ev("document.querySelectorAll('.targets input:checked').length"),2);
@@ -170,6 +188,17 @@ async function test(w){
   await ev("download(currentTab(),currentTab().listed.find(f=>f.name==='文档.txt')).then(()=>true)");
   assert.deepEqual(fs.readFileSync(path.join(out,"received.txt")),fs.readFileSync(local));
   log("PASS quick command, batch upload and byte-exact download");
+  queueSource=path.join(out,"retry-example.txt");
+  await ev(`(async()=>{
+    const t=currentTab(),f=await api("app.pick",{kind:"source"});
+    await runFileQueue(t,[{name:"临时文件",method:"sftp.upload",args:{fileToken:f.token,remotePath:joinPath(t.dir,f.name)}}]);
+    return true;
+  })()`);
+  fs.writeFileSync(queueSource,"local file ready");queueSource=local;
+  await click("#fileQueue");await modal("本次会话的传输队列");
+  await click(".retryTransfer");await modal("重试传输");await ok();await closed();
+  await wait("!app.transfer&&currentTab().listed.some(f=>f.name==='retry-example.txt')");
+  log("PASS failed queue entry can be retried on the original session");
   w.setContentSize(841,570);
   await pause(300);await shot("compact");
   assert(await ev("document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight"));
@@ -375,6 +404,40 @@ async function test(w){
   await wait("!app.restoring&&!app.batchOpening");await pause(240);
   assert.equal(silent().length,0);assert.equal(await ev("app.tabs.size"),0);
   log("PASS cancelling first window restore stops all remaining windows");
+  await ev("void showOptions(4)");await modal("选项");
+  await click(".backgroundPage button");
+  await wait("document.querySelector('.backgroundPage [role=status]').textContent.includes('connections.png')");
+  await ok();await closed();
+  await wait("terminalBackground.active()&&$('panes').classList.contains('hasBackground')");
+  await ev("void showOptions(4)");await modal("选项");await click(".backgroundPage button:nth-child(2)");
+  await ok();await closed();await wait("!terminalBackground.active()&&!$('panes').classList.contains('hasBackground')");
+  log("PASS terminal background native picker stub, encrypted save, reload and clear");
+  const previewFs=async()=>{
+    await ev("void importCenter()");await modal("导入连接");
+    await ev("$('importSource').value='FinalShell';$('importSource').onchange();void 0");
+    await ok();await modal("预览连接");
+  };
+  await previewFs();await ok();await closed();
+  assert.equal(await ev("app.state.servers.filter(s=>s.host.endsWith('.example.org')&&!s.managedKeyId).length"),3);
+  fs.writeFileSync(path.join(source,"config.json"),JSON.stringify({secret_key_list:[{id:1,name:"团队密钥",key_data:createKey()}],
+    font_size:19,selected_cmd_group:"tools",quick_commands:[{id:"info",name:"资料",commands:[]},
+      {id:"tools",name:"日常维护",commands:[{id:"test",name:"查看目录",command:"pwd"}]}]}));
+  await previewFs();
+  await wait("document.querySelectorAll('.importKey').length===2&&document.querySelector('.importCommands')");
+  assert.equal(await ev("document.querySelectorAll('.importRows .importKeyNote').length"),3);
+  assert.equal(await ev("app.state.keys.length"),0);
+  await click(".importKey.attention button");
+  await wait("!document.querySelector('.importKey.attention')");
+  await click(".importCommands input");await click(".importSettings input");
+  await shot("finalshell");
+  await ok();await closed();
+  assert.equal(await ev("app.state.keys.length"),2);assert.equal(await ev("app.state.settings.size"),19);
+  assert.equal(await ev("app.state.servers.filter(s=>s.host.endsWith('.example.org')&&s.managedKeyId).length"),3);
+  assert(await ev("app.commandGroup==='fs:tools'&&app.state.commands.some(c=>c.text==='pwd')"));
+  await ev("void importCenter()");await modal("导入连接");
+  await ev("$('importSource').value='FinalShell';$('importSource').onchange();void 0");
+  await ok();await modal("未找到新连接");await click("#actions button");await closed();
+  log("PASS FinalShell import preview, grouped automatic key repair, local key replacement, commands and idempotence");
   const stress=await ev(`(async()=>{
     const template=app.state.servers[0],tabs=[];
     for(let i=0;i<57;i++){
