@@ -91,3 +91,14 @@ $env:APEXSHELL_TEST_XRAY = (Resolve-Path ./vendor/Xray/xray.exe).Path
 ```
 
 日志中的 `privateMiB` 是测试进程与 WebView2 的私有提交量。`workingMiB` 相加了多个进程的工作集，共享页可能重复计算。比较不同版本时请使用相同设备、WebView2 版本、窗口数量和输出量。长测先记录自然回收情况，再单独触发垃圾回收检查关闭的面板是否还被引用。
+
+## Windows 安装版
+
+安装版包含同版本便携 ZIP 和微软签名的 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/microsoft-edge/webview2/)。在 PowerShell 7 中运行以下命令，当前目录需有这两个文件。
+
+```powershell
+./tools/WindowsSetup/Build-Setup.ps1 -Zip ./ApexShell-0.7.1-r31-win-x64.zip -Bootstrapper ./MicrosoftEdgeWebview2Setup.exe -Output ./artifacts/ApexShell-0.7.1-r31-Setup-x64.exe
+./tools/WindowsSetup/Test-Setup.ps1 -Setup ./artifacts/ApexShell-0.7.1-r31-Setup-x64.exe -TestFolder ./artifacts/check-setup-r31
+```
+
+构建脚本核对发布 ZIP 的 SHA-256 和微软签名。自行构建的 ZIP 可能哈希不同，发布新包时请核对内容后同步更新脚本中的哈希、顶层目录名及安装程序版本。测试需要一个尚不存在的测试目录。测试会模拟运行时检测、安装与失败分支，校验内嵌安装程序并在隔离桌面启动解压后的应用。

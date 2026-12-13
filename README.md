@@ -1,6 +1,6 @@
 # ApexShell
 
-**[下载 Windows x64 便携版（0.7.1 r30）](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r30/ApexShell-0.7.1-r30-win-x64.zip)** · [发布说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r30)
+**Windows x64 · 0.7.1 r31**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r31/ApexShell-0.7.1-r31-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r31/ApexShell-0.7.1-r31-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.7.1-r31)
 
 ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 
@@ -8,6 +8,7 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 **ApexShell 新增了哪些功能？**
 
+- **共享 VLESS 节点**。保存一次链接，就能给多台 SSH 服务器批量设置代理。[查看操作步骤](docs/guide.md#多台服务器共用-vless-节点)
 - **跨窗口搜索**。在所有打开的终端里查找报错，双击结果跳回对应标签。
 - **群发回显对比**。向多个窗口里的在线会话发送同一条命令，按输出内容分组，快速找出结果不同的服务器。
 - **多机文件同步**。选一次本地文件，上传到多台服务器的指定目录，默认跳过同名文件。
@@ -23,7 +24,13 @@ ApexShell 是一款独立开发的 Windows 便携式 SSH / SFTP 客户端，复�
 
 ## 快速开始
 
-支持 Windows 10 / 11 x64，终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。[下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r30/ApexShell-0.7.1-r30-win-x64.zip) 后完整解压。GitHub 的 **Code → Download ZIP** 提供的是源码，编译方法见 [Windows 构建说明](docs/build.md)。
+支持 Windows 10 / 11 x64。两个版本都带有 .NET 运行时。
+
+- **[安装版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r31/ApexShell-0.7.1-r31-Setup-x64.exe)** 适合第一次使用。安装时会检查 WebView2，缺少时通过微软安装程序联网安装。请选择一个新目录。
+- **[便携版](https://github.com/q3579338/ApexShell/releases/download/v0.7.1-r31/ApexShell-0.7.1-r31-win-x64.zip)** 完整解压即可运行。终端需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **从旧版升级** 请先在旧版通过 **工作区 → 导出配置** 保存加密备份。新版首次启动时选 **从备份导入**。[查看迁移说明](docs/guide.md#备份与恢复)
+
+GitHub 的 **Code → Download ZIP** 提供源码，编译方法见 [Windows 构建说明](docs/build.md)。
 
 1. 在可写目录中打开 `ApexShell.exe`。请把它和旁边的 `app` 文件夹放在一起。
 2. 首次启动时创建工作区。若要随身携带或在共享电脑上使用，建议设置主密码。**不设主密码时，拿到完整工作区的人也能使用其中保存的登录凭据。**
