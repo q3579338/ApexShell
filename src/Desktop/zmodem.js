@@ -44,15 +44,15 @@ async function zModemEvent(t,p){
       const ok=await modal(upload?"ZMODEM · 上传文件":"ZMODEM · 保存文件",[
         paragraph(t.server.name+"　"+t.server.username+"@"+endpoint(t.server),""),
         upload?null:paragraph(p.name+"　"+formatSize(p.size),""),
-        paragraph(upload?"确认刚在这个会话中执行了 rz 后，再选择一个要发送的本机文件。":
+        paragraph(upload?"确认刚在这个会话中执行了 rz 后，再选择要发送的本机文件，可多选。":
           "确认刚在这个会话中执行了 sz 后，再选择新的保存位置。已有文件不会被覆盖。"),
         paragraph("单个文件须小于 4 GiB。未发起传输时请取消。")
       ],upload?"选择文件":"选择保存位置",()=>true,{safe:true,valid:live,ready:finish=>{pending.dismiss=()=>finish(null);}});
       pending.dismiss=null;
       if(!ok||!live())return;
-      const file=await api("app.pick",{kind,sessionId,requestId,name:p.name});
-      if(!file||!live())return;
-      await api("session."+kind,{sessionId,requestId,fileToken:file.token});
+      const file=await api("app.pick",{kind,sessionId,requestId,name:p.name,multiple:upload});
+      if(!file||upload&&!file.length||!live())return;
+      await api("session."+kind,{sessionId,requestId,...(upload?{fileTokens:file.map(f=>f.token)}:{fileToken:file.token})});
       accepted=true;
     }finally{
       if(!accepted&&live())await api("session.zCancel",{sessionId,requestId}).catch(()=>{});

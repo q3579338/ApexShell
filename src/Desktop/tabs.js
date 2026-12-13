@@ -85,38 +85,53 @@ async function reconnectAll(){
   }
   await Promise.all(Array.from({length:Math.min(list.length,4)},next));
 }
-async function detachTab(t){
-  if(t?.stage!=="connected")throw new Error("只能拆出在线会话。");
+async function detachTab(t,returning=false,drag=false){
+  if(!t||!["connected","closed"].includes(t.stage))throw new Error("请等待连接完成。");
   if(t.zmodem||t.moving||t.closing||app.transfer||app.batchOpening)throw new Error("请等待当前操作结束。");
   if(hasUnfinishedFiles(t))throw new Error(uiText("请先完成或清除队列中未完成的传输，再拆出标签。"));
   t.moving=true;
-  try{await api("app.detach",{sessionId:t.id});}
+  try{await api(returning?"app.return":"app.detach",{sessionId:t.id,closed:t.stage==="closed",drag});}
   catch(error){t.moving=false;throw error;}
 }
 async function receiveTab(message){
   const {sessionId,server,screen,dir}=message;
   if(message.event==="tab.adopt"){
     const t=createTerminal(server,sessionId);
+    fileView(t).follow=message.follow!==false;
     if(dir)fileView(t).pending=dir;
-    t.stage="connected";
+    t.stage=message.closed?"closed":"connected";t.detached=message.detached;
+    noteShellInput(t,undefined,message.revision);
+    if(!message.closed)void restoreFileQueue(t);
     // Replay the rendered screen, never terminal input or credentials.
     t.term.write(screen,()=>{if(app.tabs.has(t.id))t.term.scrollToBottom();});
     renderTabs();tabDetails();pollMonitor();
-    await api("session.resize",dimensions(t));return;
+    if(!message.closed)await api("session.resize",dimensions(t));
+    return;
   }
   const t=app.tabs.get(sessionId);
+  if(message.event==="tab.returnRequest"){
+    if(!t||app.tabs.size!==1)return api("app.closeWindow");
+    if(t.moving)return;
+    if(t.zmodem||app.batchOpening||app.transfer||hasUnfinishedFiles(t)||$("modal").open)
+      return api("app.closeWindow");
+    return detachTab(t,true);
+  }
   if(!t)return;
   if(message.event==="tab.cancel"){t.moving=false;return;}
   if(message.event!=="tab.freeze")return;
   try{
-    if(t.stage!=="connected"||t.zmodem||app.transfer||hasUnfinishedFiles(t)||t.closing)throw new Error("当前标签正在传输或关闭。");
+    if(!["connected","closed"].includes(t.stage)||t.zmodem||app.transfer||hasUnfinishedFiles(t)||t.closing)throw new Error("当前标签正在传输或关闭。");
+    t.moving=true;
     await new Promise(done=>t.term.write(new Uint8Array(),done));
     const serializer=new SerializeAddon.SerializeAddon();
     t.term.loadAddon(serializer);
     let ansi;
-    try{ansi=serializer.serialize({scrollback:Math.min(t.term.options.scrollback,3000)});}
+    try{ansi=serializer.serialize({scrollback:Math.min(t.term.options.scrollback,50000)});}
     finally{serializer.dispose();}
-    if(await api("app.handoff",{sessionId,server:t.server,screen:ansi,dir:t.dir}))forgetTab(t);
+    if(await api("app.handoff",{sessionId,server:t.server,screen:ansi,dir:t.dir||fileView(t).pending,follow:fileView(t).follow})){
+      forgetTab(t);
+      if(message.returning&&!app.tabs.size)await api("app.closeWindow");
+    }else t.moving=false;
   }catch(e){
     await api("app.handoff",{sessionId,cancel:true}).catch(()=>{});t.moving=false;throw e;
   }
@@ -141,14 +156,15 @@ function attachTabActions(tab,id){
     if(app.dragTab!==id)return;
     app.dragTab=null;
     const offscreen=e.clientX<0||e.clientY<0||e.clientX>innerWidth||e.clientY>innerHeight;
-    if(offscreen&&t.stage==="connected")await detachTab(t);
+    if(offscreen&&t.stage!=="pending")await detachTab(t,false,true);
   });
   tab.oncontextmenu=e=>menu(e,[
     ["plus","复制标签",()=>connect(t.server)],null,
     ...(t.stage==="closed"?[["refresh","连接",()=>reconnect(id)]]:[]),
     ["network","连接全部",reconnectAll],
     ...(t.stage!=="closed"?[["stop","断开",()=>disconnect(id)]]:[]),null,
-    ...(t.stage==="connected"?[["external","移至新窗口",()=>detachTab(t)]]:[]),
+    ...(t.stage!=="pending"?[["external","移至新窗口",()=>detachTab(t)]]:[]),
+    ...(t.stage!=="pending"&&t.detached?[["panel",tr("移回原窗口","Return to original window","移回原視窗"),()=>detachTab(t,true)]]:[]),
     ...(app.tabs.size>1?[["panel","左右分屏",()=>splitTerminals(id)],["grid","上下分屏",()=>splitTerminals(id,true)]]:[]),
     ...(app.splitPair?[["terminal","取消分屏",()=>{app.splitPair=null;activate(id);}]]:[]),
     null,["x","关闭",()=>closeTab(id)],["x","关闭其他",()=>closeSet(id)],["x","关闭全部",()=>closeSet(null)]

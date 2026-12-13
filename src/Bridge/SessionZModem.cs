@@ -14,7 +14,7 @@ internal sealed partial class SessionHost
         internal long Until;
         internal string? Request;
         internal bool FirstFile;
-        internal TaskCompletionSource<string?>? Choice;
+        internal TaskCompletionSource<string[]?>? Choice;
     }
 
     private readonly ConditionalWeakTable<Tab, ZSession> modem = new();
@@ -90,9 +90,9 @@ internal sealed partial class SessionHost
             if (!upload) emit(new { @event = "session.zmodem", sessionId = tab.Id, requestId, state = "waiting", upload });
             return true;
         }
-        async Task<string?> Choose(bool upload, string name, long size)
+        async Task<string[]?> Choose(bool upload, string name, long size)
         {
-            var choice = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var choice = new TaskCompletionSource<string[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
             string requestId;
             lock (state)
             {
@@ -132,8 +132,8 @@ internal sealed partial class SessionHost
                 progress.Size, progress.Completed, name = transferring ? progress.Name : ""
             });
         }
-        return new(async () => await Choose(true, "", 0) is string file ? [file] : [],
-            (name, size) => Choose(false, name, size), Report) { AllowStart = AllowStart };
+        return new(async () => await Choose(true, "", 0) ?? [],
+            async (name, size) => (await Choose(false, name, size))?.SingleOrDefault(), Report) { AllowStart = AllowStart };
     }
 
     private object ZModemReply(Tab? tab, string method, JsonElement args)
@@ -154,25 +154,33 @@ internal sealed partial class SessionHost
             bool upload = method == "session.zUpload";
             if (request == null || state.Choice == null || state.Choice.Task.IsCompleted || state.Upload != upload)
                 throw new InvalidOperationException("请在对应的 SSH 会话中重新选择文件。");
-            var path = args.GetProperty("path").GetString();
-            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
-                path.StartsWith("//", StringComparison.Ordinal) || Path.GetFullPath(path) != path)
-                throw new ArgumentException("请选择本机文件。");
-            try
+            var paths = upload && args.TryGetProperty("paths", out var selected)
+                ? selected.EnumerateArray().Select(item => item.GetString() ?? "").ToArray()
+                : [args.GetProperty("path").GetString() ?? ""];
+            if (paths.Length is < 1 or > 512 ||
+                paths.Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)
+                throw new ArgumentException("每次最多选择 512 个文件，文件名不能重复。");
+            foreach (var path in paths)
             {
-                var file = new FileInfo(path);
-                RemoteFiles.LocalChild("", file.Name);
-                for (var dir = file.Directory; dir != null; dir = dir.Parent)
-                    if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
-                if (file.LinkTarget != null || (upload ? !file.Exists || file.Length > uint.MaxValue : Path.Exists(path)))
-                    throw new IOException();
+                if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
+                    path.StartsWith("//", StringComparison.Ordinal) || Path.GetFullPath(path) != path)
+                    throw new ArgumentException("请选择本机文件。");
+                try
+                {
+                    var file = new FileInfo(path);
+                    RemoteFiles.LocalChild("", file.Name);
+                    for (var dir = file.Directory; dir != null; dir = dir.Parent)
+                        if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
+                    if (file.LinkTarget != null || (upload ? !file.Exists || file.Length > uint.MaxValue : Path.Exists(path)))
+                        throw new IOException();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    throw new IOException(upload ? "请选择小于 4 GiB 的本机普通文件，不支持链接。" :
+                        "请选择未被占用的新文件名，不支持覆盖或链接。", ex);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                throw new IOException(upload ? "请选择小于 4 GiB 的本机普通文件，不支持链接。" :
-                    "请选择未被占用的新文件名，不支持覆盖或链接。", ex);
-            }
-            state.Choice.SetResult(path);
+            state.Choice.SetResult(paths);
         }
         return Ok;
     }

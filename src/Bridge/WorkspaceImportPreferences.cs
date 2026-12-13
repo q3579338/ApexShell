@@ -20,6 +20,7 @@ internal sealed partial class WorkspaceHost
         {
             Font = incoming.Font ?? current.Font, Size = incoming.Size ?? current.Size,
             ConfirmClose = incoming.ConfirmClose ?? current.ConfirmClose,
+            AutoSelect = incoming.AutoSelect ?? current.AutoSelect,
             CloseToTray = incoming.CloseToTray ?? current.CloseToTray
         };
         if (incoming.Hotkeys is { Count: > 0 } keys)

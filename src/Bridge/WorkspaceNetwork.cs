@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SshWorkbench.Core;
 using SshWorkbench.Desktop;
 
@@ -154,10 +155,32 @@ internal sealed partial class WorkspaceHost
     {
         var link = Text(args, "link")?.Trim();
         var parsed = string.IsNullOrEmpty(link) ? null : VlessNode.Parse(link);
-        if (!args.TryGetProperty("details", out var details))
-            return parsed?.Protect(Vault) ?? previous?.Route ?? throw new ArgumentException("请填写节点配置或粘贴分享链接。");
+        var edited = args.TryGetProperty("details", out var details) && details.ValueKind != JsonValueKind.Null;
+        // A label or notes edit also works for a legacy route we cannot decrypt.
+        if (!edited && parsed == null)
+            return previous?.Route ?? throw new ArgumentException("请填写节点配置或粘贴分享链接。");
+        VlessNode? original = null;
+        if (previous != null)
+        {
+            try { original = VlessNode.Load(previous.Route, Vault); }
+            catch (Exception ex) when (parsed != null && ex is (ArgumentException or IOException or FormatException or CryptographicException))
+            {
+                // An explicitly supplied new link can replace an unreadable route.
+            }
+        }
+        var node = edited ? ReadNodeForm(details, parsed ?? original) : parsed!;
+        if (original != null && JsonNode.DeepEquals(original.Outbound, node.Outbound)) return previous!.Route;
+        if (previous != null)
+        {
+            var used = Workspace.VlessUsage(previous);
+            if (used > 0 && Number(args, "confirmedUsage") != used)
+                throw new ArgumentException($"更改节点线路会影响 {used} 条连接（含回收站），请先确认。");
+        }
+        return node.Protect(Vault);
+    }
 
-        var source = parsed ?? (previous == null ? null : VlessNode.Load(previous.Route, Vault));
+    private static VlessNode ReadNodeForm(JsonElement details, VlessNode? source)
+    {
         var form = source?.ForEditing();
         var host = ServerProfile.NormalizeHost(Text(details, "host") ?? "");
         var port = Port(details, "port");
@@ -178,7 +201,7 @@ internal sealed partial class WorkspaceHost
                 text = form.Options.GetValueOrDefault(key);
             if (!string.IsNullOrEmpty(text)) options.Add(key, text);
         }
-        return new VlessForm(host, port, user, options).ToNode().Protect(Vault);
+        return new VlessForm(host, port, user, options).ToNode();
     }
 
     private void SaveNode(JsonElement args)

@@ -8,12 +8,16 @@ const {pathToFileURL} = require("node:url");
 const {Bridge} = require("./bridge.cjs");
 
 app.setName("ApexShell");
+const native=require("./native-tools.cjs");
+const local=native.localSettings(require("electron"));
+let editors;
 const mac = process.platform === "darwin";
 const appearance=require("./appearance.cjs");
 const tray=require("./tray.cjs").createTrayController(require("electron"),path.join(__dirname,"icon.png"),mac);
 const page = pathToFileURL(path.join(__dirname,"index.html")).href;
 const repo = "https://github.com/q3579338/ApexShell";
 const methods = new Set([
+  "history.files","key.replace","sftp.queue","sftp.continue","sftp.discard","rdp.saved",
   "commandHistory.list","commandHistory.record","commandHistory.toggle","commandHistory.clear",
   "history.visit","history.list","history.clear","layout.load","workspace.password","workspace.state","workspace.create","workspace.unlock","workspace.lock","workspace.switch",
   "workspace.preview","workspace.restore","workspace.export","server.save","server.delete",
@@ -25,28 +29,29 @@ const methods = new Set([
   "sftp.pause","sftp.resume","sftp.list","sftp.upload","sftp.download","sftp.batchUpload","sftp.cancel"
 ]);
 const fileKinds = new Map([
-  ["workspace.export","saveBackup"],["workspace.preview","backup"],["workspace.restore","backup"],
+  ["key.replace","key"],["workspace.export","saveBackup"],["workspace.preview","backup"],["workspace.restore","backup"],
   ["session.zUpload","zUpload"],["session.zDownload","zDownload"],
   ["import.preview","connections"],["import.folder","connectionFolder"],["import.key","key"],
   ["sftp.downloadMany","downloadFolder"],["sftp.uploadFolder","sourceFolder"],
   ["sftp.upload","source"],["sftp.download","download"],["sftp.batchUpload","source"],["key.import","key"]
 ]);
 let bridge, rdpFolder;
-const windows=new Set(), links=new Map(), moves=new Map(), operations=new Map();
+const tools=new Map(), windows=new Set(), links=new Map(), moves=new Map(), operations=new Map();
 const sendTo=(w,data)=>{if(w&&!w.isDestroyed()&&!w.webContents.isDestroyed())w.webContents.send("apex:event",data);};
 function relay(data,except){
   for(const target of windows)if(target!==except)sendTo(target,data);
 }
 function route(data){
-  if(data.event==="offline")links.clear();
+  if(data.event==="offline"){links.clear();closeTools();}
   if(data.event.startsWith("sftp."))return sendTo(operations.get(data.operationId),data);
   if(!data.event.startsWith("session."))return relay(data);
   const link=links.get(data.sessionId);
   if(!link)return;
   if(data.event==="session.closed"){
     cancelMove(data.sessionId);
-    links.delete(data.sessionId);
+    link.trace?.kill();links.delete(data.sessionId);
   }
+  if(data.event==="session.output")link.outputSeq=data.seq;
   if(data.event==="session.output"&&captures.size){
     for(const capture of captures){
       const item=capture.get(data.sessionId);
@@ -63,7 +68,7 @@ function cancelMove(id){
   const move=moves.get(id);
   if(!move)return;
   clearTimeout(move.timeout);moves.delete(id);
-  const link=links.get(id);
+  const link=links.get(id)||move.offline;
   if(link){
     for(const data of link.hold||[])sendTo(link.window,data);
     link.hold=null;
@@ -79,7 +84,8 @@ function finishRestore(target,completed){
 }
 function dropWindow(w){
   if(!windows.delete(w))return;
-  tray.dropped(w);
+  tray.dropped(w);editors?.drop(w);
+  if(!windows.size)closeTools();
   const view=layouts.get(w);
   if(view?.tabs.length&&(!quitting||!exitSnapshot)){
     exitSnapshot=quitting;
@@ -88,12 +94,13 @@ function dropWindow(w){
   layouts.delete(w);finishRestore(w,false);
   for(const [target,pending] of toRestore)if(pending.owner===w)finishRestore(target,false);
   for(const pending of lookups.values())if(pending.owner===w)pending.finish();
-  for(const [operationId,owner] of operations)if(owner===w)bridge.request("sftp.cancel",{operationId}).catch(()=>{});
+  for(const [operationId,owner] of operations)if(owner===w)bridge.request("sftp.cancel",{operationId,keepPartial:true}).catch(()=>{});
   for(const [k,p] of picks)if(p.owner===w)picks.delete(k);
-  for(const [id,move] of moves)if(move.target===w)cancelMove(id);
+  for(const [id,move] of moves)if(move.target===w||move.offline?.window===w)cancelMove(id);
+  for(const target of windows)if(target.returnHome===w)target.returnHome=null;
   for(const [id,link] of links){
     if(link.window!==w)continue;
-    cancelMove(id);links.delete(id);
+    cancelMove(id);link.trace?.kill();links.delete(id);
     bridge.request("session.close",{sessionId:id}).catch(()=>{});
   }
 }
@@ -108,7 +115,9 @@ async function broadcast({sessionIds,data,compare}){
     while(index<ids.length){
       const sessionId=ids[index++];
       try{
-        if(!links.get(sessionId)?.live)throw new Error("会话已断开。");
+        const link=links.get(sessionId);
+        if(!link?.live||moves.has(sessionId))throw new Error("会话已断开。");
+        sendTo(link.window,{event:"session.inputSent",sessionId,revision:++link.inputRevision});
         if(compare)capture.set(sessionId,{chunks:[],bytes:0});
         await bridge.request("session.input",{sessionId,data});
       }catch(error){failures.push({sessionId,error:error.message});}
@@ -193,32 +202,34 @@ async function pick(window,{kind,name,multiple,sessionId,requestId}) {
   const filters = backup ? [{name:"ApexShell",extensions:["apexbak"]}] : [];
   let file;
   if (save) {
-    const defaultPath = path.join(app.getPath("downloads"), backup ? "ApexShell-"+Date.now()+".apexbak" : safeName(name));
+    const defaultPath = path.join(backup?app.getPath("downloads"):local.downloads(), backup ? "ApexShell-"+Date.now()+".apexbak" : safeName(name));
     file = (await dialog.showSaveDialog(window,{title,filters,defaultPath})).filePath;
     if (file && backup && !/\.apexbak$/i.test(file)) file += ".apexbak";
-    if (file && fs.existsSync(file)) throw new Error("文件已存在，请换一个名称。");
+    if (kind==="zDownload" && file && fs.existsSync(file)) throw new Error("文件已存在，请换一个名称。");
   }
-  const many=kind==="source"&&multiple===true;
+  const many=(kind==="source"||kind==="zUpload")&&multiple===true;
   const properties=kind.endsWith("Folder")?["openDirectory"]:many?["openFile","multiSelections"]:["openFile"];
-  const files=save?(file?[file]:[]):(await dialog.showOpenDialog(window,{title,filters,properties})).filePaths;
+  const files=save?(file?[file]:[]):(await dialog.showOpenDialog(window,{title,filters,properties,...(kind==="downloadFolder"?{defaultPath:local.downloads()}:{})})).filePaths;
   if(files.length>512)throw new Error("每次最多选择 512 个文件。");
   const selected=files.map(f=>{
     const key=randomUUID();
     if(picks.size>=4096)picks.delete(picks.keys().next().value);
-    picks.set(key,{kind,file:f,owner:window,sessionId,requestId});
-    return {token:key,name:path.basename(f)};
+    const exists=save&&fs.existsSync(f),signature=(exists||kind==="key")?native.regular(f):null;
+    picks.set(key,{kind,file:f,owner:window,sessionId,requestId,exists,signature});
+    return {token:key,name:path.basename(f),exists};
   });
   return many?selected:selected[0]||null;
 }
 
 function senderWindow(event){
   const window=BrowserWindow.fromWebContents(event.sender);
-  if (!windows.has(window) || event.senderFrame!==event.sender.mainFrame ||
-      event.senderFrame.url!==page) throw new Error("请求来源无效。");
+  if ((!windows.has(window)&&!tools.has(window)) || event.senderFrame!==event.sender.mainFrame ||
+      event.senderFrame.url!==(tools.has(window)?page+"#tools":page)) throw new Error("请求来源无效。");
   return window;
 }
 async function dropFiles(event,paths){
   const window=senderWindow(event);
+  if(tools.has(window))return;
   try{
     if(!Array.isArray(paths)||!paths.length||paths.length>512)throw new Error("每次最多拖入 512 项。");
     const selected=[];
@@ -238,6 +249,27 @@ async function dropFiles(event,paths){
 async function request(event,method,data) {
   const window=senderWindow(event);
   const args = {...data};
+  const id=args.sessionId,link=links.get(id);
+  const tool=tools.get(window);
+  if(tool&&!["app.info","app.liveTargets","app.focusSession","session.monitor","session.speed","session.stopProcess","session.ping"].includes(method))
+    throw new Error("请在主窗口中操作。");
+  if(method==="app.liveTargets")return liveTargets(window);
+  if(method==="app.monitorWindow")return openTool(window,args);
+  if(method==="app.focusSession"){
+    if(!link?.live||link.stamp!==args.stamp)throw new Error("会话已断开。");
+    if(link.window.isMinimized())link.window.restore();
+    link.window.show();sendTo(link.window,{event:"session.focus",sessionId:id});return true;
+  }
+  if(method==="app.csvTemplate")return local.csv(window);
+  if(method==="app.local")return local.manage(window,args.action,args.enabled);
+  if(method==="app.editFinish")return editors.finish(window,args,links);
+  if(["app.editOpen","app.diagnose","app.stopTrace"].includes(method)){
+    const valid=()=>!!link?.live&&links.get(id)===link&&link.window===window&&!moves.has(id);
+    if(!valid())throw new Error("请选择已连接的 SSH 会话。");
+    if(method==="app.editOpen")return editors.open(window,args,valid);
+    if(method==="app.stopTrace"){link.trace?.kill();return true;}
+    return native.diagnose(link);
+  }
   if(method==="app.background")return appearance.background(window,args,bridge);
   if(method==="app.measureNode")return measureNode(args.id);
   if(method==="app.search")return searchWindows(window,args);
@@ -268,10 +300,27 @@ async function request(event,method,data) {
   if(method==="app.paste"){event.sender.paste();return true;}
   if(method==="app.targets")return [...links].filter(([,v])=>v.live).map(([id,v])=>({id,name:v.name,here:v.window===window,windowId:v.window.id}));
   if(method==="app.broadcast")return broadcast(args);
-  const id=args.sessionId,link=links.get(id);
+  if(method==="app.return")return returnTab(window,id,args.closed);
+  if(method==="app.forget"){
+    if(window.detachedId===id){window.detachedId=window.returnHome=null;}
+    return true;
+  }
+  if(method==="app.closeWindow"){
+    window.forceClose=true;
+    try{window.close();}finally{window.forceClose=false;}
+    return true;
+  }
   if(method==="app.detach"){
-    if(!link?.live||link.window!==window||moves.has(id))throw new Error("请选择已连接的标签。");
-    moves.set(id,{target:createWindow(),timeout:setTimeout(()=>cancelMove(id),15000)});
+    const offline=!link&&args.closed===true?{window,home:window.detachedId===id?window.returnHome:null}:null;
+    if(!id||(!offline&&(!link?.live||link.window!==window))||moves.has(id))throw new Error("请选择可移动的标签。");
+    const target=createWindow();
+    if(args.drag===true){
+      const {screen}=require("electron"),point=screen.getCursorScreenPoint(),area=screen.getDisplayNearestPoint(point).workArea;
+      const width=Math.min(980,area.width),height=Math.min(680,area.height);
+      target.setBounds({width,height,x:Math.max(area.x,Math.min(point.x-64,area.x+area.width-width)),
+        y:Math.max(area.y,Math.min(point.y-14,area.y+area.height-height))});
+    }
+    moves.set(id,{target,offline,timeout:setTimeout(()=>cancelMove(id),15000)});
     return true;
   }
   if(method==="app.ready"){
@@ -284,8 +333,8 @@ async function request(event,method,data) {
     }
     for(const [sessionId,move] of moves){
       if(move.target!==window)continue;
-      const source=links.get(sessionId);
-      if(!source?.live){cancelMove(sessionId);continue;}
+      const source=links.get(sessionId)||move.offline;
+      if(!source?.live&&!move.offline){cancelMove(sessionId);continue;}
       // Freeze exactly at a bridge event boundary. The PTY already limits unacknowledged bytes.
       source.hold=[];
       sendTo(source.window,{event:"tab.freeze",sessionId});
@@ -293,17 +342,31 @@ async function request(event,method,data) {
     return true;
   }
   if(method==="app.handoff"){
-    const move=moves.get(id);
-    if(link?.window!==window||!link.hold||!move||move.target.isDestroyed())return false;
+    const move=moves.get(id),ownership=move?.offline||link;
+    if(ownership?.window!==window||!ownership.hold||!move||move.target.isDestroyed())return false;
     if(args.cancel){cancelMove(id);return false;}
     clearTimeout(move.timeout);moves.delete(id);
-    link.window=move.target;
-    sendTo(link.window,{event:"tab.adopt",sessionId:id,server:args.server,screen:args.screen,dir:args.dir});
-    for(const item of link.hold)sendTo(link.window,item);
-    link.hold=null;
+    ownership.home=move.returning?null:(windows.has(ownership.home)?ownership.home:window);
+    ownership.window=move.target;
+    if(ownership.home){
+      move.target.returnHome=ownership.home;
+      move.target.detachedId=id;
+    }
+    sendTo(move.target,{event:"tab.adopt",sessionId:id,server:args.server,screen:args.screen,dir:args.dir,follow:args.follow!==false,
+      revision:ownership.inputRevision||0,detached:!!ownership.home,closed:!!move.offline});
+    for(const item of ownership.hold)sendTo(move.target,item);
+    ownership.hold=null;
     return true;
   }
-  if (method==="app.info") return {version:app.getVersion(),platform:process.platform};
+  if (method==="app.info"){
+    if(tool){
+      const s=await bridge.request("workspace.state",{});
+      if(!s.unlocked||!tools.has(window))throw new Error("工作区已锁定。");
+      return {version:app.getVersion(),platform:process.platform,tool,uiLanguage:s.settings?.uiLanguage,
+        servers:s.servers.map(({id,host,name,version})=>({id,host,name,version}))};
+    }
+    return {version:app.getVersion(),platform:process.platform};
+  }
   if (method==="app.github") { await shell.openExternal(args.releases ? repo+"/releases" : repo); return true; }
   if (method==="app.pick") return pick(window,args);
   if (method==="app.rdp") {
@@ -327,10 +390,22 @@ async function request(event,method,data) {
     }
   }
   if (!methods.has(method)) throw new Error("未知操作。");
+  delete args.paths;
   delete args.pathLocal;
   delete args.localPath;
   if (!method.startsWith("sftp.")) delete args.path;
-  if (fileKinds.has(method)) {
+  if(method==="session.zUpload"&&Array.isArray(args.fileTokens)){
+    const tokens=args.fileTokens;
+    if(!tokens.length||tokens.length>512||new Set(tokens).size!==tokens.length)throw new Error("请重新选择文件。");
+    args.paths=tokens.map(token=>{
+      const p=picks.get(token);
+      if(!p||p.kind!=="zUpload"||p.owner!==window||p.sessionId!==id||p.requestId!==args.requestId)
+        throw new Error("文件选择已过期。");
+      return p.file;
+    });
+    for(const token of tokens)picks.delete(token);
+    delete args.fileTokens;
+  }else if (fileKinds.has(method)) {
     const entry = picks.get(args.fileToken);
     if (!entry || entry.owner!==window || entry.kind!==fileKinds.get(method)) throw new Error("请重新选择文件。");
     if(entry.kind.startsWith("z")){
@@ -338,30 +413,60 @@ async function request(event,method,data) {
       picks.delete(args.fileToken);
     }
     args[method.startsWith("sftp.") ? "localPath" : "path"]=entry.file;
-    if (method==="sftp.download"||method==="sftp.downloadMany") args.replace=false;
+    if(method==="workspace.export"){
+      args.replace=false;
+      if(entry.exists){
+        const {response}=await dialog.showMessageBox(window,{type:"warning",title:"覆盖备份",message:"覆盖已有的加密备份？",detail:entry.file,
+          buttons:["取消","覆盖"],defaultId:0,cancelId:0});
+        if(response!==1)throw new Error("已取消覆盖，原备份未更改。");
+        args.replace=true;
+      }
+    }
+    if(entry.signature&&entry.signature!==native.regular(entry.file))throw new Error("所选文件已变化，请重新选择。");
+    if(method==="sftp.download"||method==="sftp.downloadMany")
+      args.replace=args.replace===true&&args.confirmed===true&&(method==="sftp.downloadMany"||entry.exists===true);
+    if(method==="workspace.export")picks.delete(args.fileToken);
     delete args.fileToken;
   }
   if(windows.size>1&&["workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method))
     throw new Error("多个窗口正在共用工作区，请先关闭其他窗口。");
   if(method==="session.open"){
-    if(link)throw new Error("会话已打开。");
-    const record={window,live:false,name:String(args.title||"SSH")};
+    if(link||moves.has(id))throw new Error("会话已打开。");
+    const record={window,live:false,inputRevision:0,outputSeq:0,stamp:randomUUID(),name:String(args.title||"SSH")};
+    if(window.detachedId&&window.detachedId===args.previousId&&windows.has(window.returnHome)){
+      window.detachedId=id;record.home=window.returnHome;
+    }
+    delete args.previousId;
     links.set(id,record);
     try{
       const reply=await bridge.request(method,args);
-      record.live=true;
-      return reply;
+      Object.assign(record,{live:true,target:reply.target,batchKey:reply.batchKey,entry:reply.entry});
+      return {sessionId:reply.sessionId};
     }catch(error){if(links.get(id)===record)links.delete(id);throw error;}
   }
-  if(id&&link?.window!==window){
+  if(["sftp.queue","sftp.continue","sftp.discard"].includes(method)&&!id)throw new Error("请选择在线会话。");
+  if(method==="session.input"&&args.expectedOutput!==undefined&&args.expectedOutput!==link?.outputSeq)
+    throw new Error("终端内容已变化，请稍后重试。");
+  if(method==="session.input"&&args.expectedBroadcast!==undefined&&args.expectedBroadcast!==link?.inputRevision)
+    throw new Error("终端刚刚收到了命令，请稍后重试。");
+  if(tool&&method!=="session.ping"&&(!link?.live||link.stamp!==args.stamp||moves.has(id)))throw new Error("会话已断开。");
+  if(!tool&&id&&link?.window!==window){
     if(!link&&["session.close","session.ack"].includes(method))return true;
     throw new Error("会话已关闭或已移至其他窗口。");
   }
-  if(method==="sftp.batchUpload"&&args.sessionIds?.some(k=>links.get(k)?.window!==window))
-    throw new Error("请在本窗口选择上传目标。");
   const control=["sftp.pause","sftp.resume","sftp.cancel"].includes(method)||(method==="session.ping"&&args.cancel===true);
-  if(method==="session.ping"&&!control&&(!Array.isArray(args.sessionIds)||args.sessionIds.some(k=>links.get(k)?.window!==window||!links.get(k).live)))
-    throw new Error("请重新选择当前窗口的在线测点。");
+  const missing=[];
+  if((method==="sftp.batchUpload"||method==="session.ping")&&!control){
+    if(!Array.isArray(args.sessionIds)||!Array.isArray(args.sessionStamps)||args.sessionStamps.length!==args.sessionIds.length)
+      throw new Error("请重新选择在线会话。");
+    args.sessionIds=args.sessionIds.filter((k,i)=>{
+      const target=links.get(k);
+      if(target?.live&&!moves.has(k)&&args.sessionStamps[i]===target.stamp)return true;
+      missing.push({sessionId:k,state:"Disconnected",ok:false,error:"会话已断开或已重新连接。"});return false;
+    });
+    delete args.sessionStamps;
+    if(method==="sftp.batchUpload"&&!args.sessionIds.length)return {results:missing};
+  }
   const op=args.operationId;
   if(control&&operations.get(op)!==window)throw new Error("当前文件操作已结束。");
   if(op&&!control){
@@ -371,10 +476,14 @@ async function request(event,method,data) {
   let result;
   try{result=method==="settings.save"?await appearance.save(window,args,bridge):await bridge.request(method,args);}
   finally{if(op&&!control)operations.delete(op);}
+  if(missing.length)result.results.push(...missing);
+  if(method==="key.replace"||method==="sftp.download")picks.delete(data.fileToken);
+  if(method==="sftp.batchUpload")for(const row of result.results)if(row.ok)
+    sendTo(links.get(row.sessionId)?.window,{event:"session.refreshFiles",sessionId:row.sessionId});
   if(typeof result?.unlocked==="boolean")tray.update(result);
   if(method!=="workspace.state"&&typeof result?.unlocked==="boolean")relay({event:"workspace.changed",state:result},window);
   if(method==="rdp.close")relay({event:"rdp.changed"},window);
-  if (["workspace.unlock","workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method)){picks.clear();layouts.clear();}
+  if (["workspace.unlock","workspace.switch","workspace.restore","workspace.create","workspace.lock"].includes(method)){picks.clear();layouts.clear();closeTools();for(const w of windows)editors.drop(w);}
   if(method==="rdp.list" || method==="rdp.close"){
     for(const [id,file] of rdpFiles){
       if(method==="rdp.list"?result.items.some(x=>x.leaseId===id):args.leaseId!==id)continue;
@@ -386,16 +495,60 @@ async function request(event,method,data) {
   return result;
 }
 
-function createWindow(){
+function liveTargets(window){
+  return [...links].filter(([id,v])=>v.live&&!moves.has(id)).map(([id,v])=>({
+    id,stamp:v.stamp,stage:"connected",batchKey:v.batchKey,server:v.target,windowId:v.window.id,here:v.window===window
+  })).sort((a,b)=>Number(b.here)-Number(a.here));
+}
+function returnTab(window,id,closed){
+  const offline=closed===true&&!links.has(id)&&window.detachedId===id?{window,home:window.returnHome}:null;
+  const link=links.get(id)||offline;
+  if(link?.window!==window||!offline&&!link.live||!windows.has(link.home)||moves.has(id))throw new Error("原窗口已关闭或会话正在移动。");
+  moves.set(id,{target:link.home,returning:true,offline,timeout:setTimeout(()=>cancelMove(id),15000)});
+  link.hold=[];
+  sendTo(window,{event:"tab.freeze",sessionId:id,returning:true});return true;
+}
+function closeTools(){for(const w of tools.keys())if(!w.isDestroyed())w.destroy();}
+function openTool(owner,{kind,sessionId,serverId}){
+  if(!["ping","monitor","dashboard","processes"].includes(kind))throw new Error("请选择监控工具。");
+  if(["monitor","processes"].includes(kind)&&!links.get(sessionId)?.live)throw new Error("请选择已连接的 SSH 会话。");
+  for(const [w,tool] of tools)if(tool.kind===kind&&tool.sessionId===sessionId&&tool.serverId===serverId){
+    if(w.isMinimized())w.restore();
+    w.show();return true;
+  }
+  const w=createWindow({kind,sessionId,serverId});
+  return !!w;
+}
+function createWindow(tool=null){
+    const primary=!tool&&!windows.size;
     const window=new BrowserWindow({
-      width:1220,height:800,minWidth:820,minHeight:560,show:false,backgroundColor:"#ffffff",
+      ...(tool?{width:1050,height:700}:primary?local.bounds():{width:1220,height:800}),minWidth:820,minHeight:560,show:false,backgroundColor:"#ffffff",
       title:"ApexShell",icon:path.join(__dirname,"icon.png"),
       webPreferences:{preload:path.join(__dirname,"preload.cjs"), sandbox:true, contextIsolation:true,
         nodeIntegration:false,webSecurity:true,webviewTag:false,devTools:false,spellcheck:false}
     });
     window.webContents.setAudioMuted(true);
-    windows.add(window);
-    window.on("close",event=>tray.close(event,window,windows.size===1,quitting));
+    if(tool){
+      tools.set(window,tool);
+      window.once("closed",()=>{
+        tools.delete(window);
+        for(const [operationId,owner] of operations)if(owner===window)bridge.request("session.ping",{operationId,cancel:true}).catch(()=>{});
+      });
+    }else{
+      windows.add(window);
+      if(primary)local.track(window);
+    }
+    window.on("close",event=>{
+      if(tool)return;
+      if(!quitting){
+        if(window.detachedId&&windows.has(window.returnHome)&&!window.forceClose){
+          event.preventDefault();
+          sendTo(window,{event:"tab.returnRequest",sessionId:window.detachedId});
+          return;
+        }
+      }
+      tray.close(event,window,windows.size===1,quitting);
+    });
     window.once("closed",()=>dropWindow(window));
     window.webContents.once("did-fail-load",()=>finishRestore(window,false));
     window.webContents.once("render-process-gone",()=>{dropWindow(window);if(!window.isDestroyed())window.destroy();});
@@ -410,7 +563,7 @@ function createWindow(){
       else quitting=exitSnapshot=false;
     });
     window.once("ready-to-show",()=>window.show());
-    window.loadURL(page);
+    window.loadURL(tool?page+"#tools":page);
     return window;
 }
 
@@ -422,6 +575,7 @@ else {
     const root=path.join(app.getPath("userData"),"Workspaces");
     const binary=path.join(process.resourcesPath,"bridge","ApexShell.Bridge"+(process.platform==="win32"?".exe":""));
     bridge=new Bridge(binary,[root],route);
+    editors=native.editors(require("electron"),bridge);
     ipcMain.on("apex:drop",(event,paths)=>dropFiles(event,paths).catch(()=>{}));
     ipcMain.handle("apex:request", async (...args)=>{
       try { return {result:await request(...args)}; } catch(e) {return {error:e.message || "操作失败。"};}

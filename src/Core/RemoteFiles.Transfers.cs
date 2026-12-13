@@ -40,10 +40,23 @@ public sealed partial class RemoteFiles
         return info;
     }
 
+    // An interrupted job may be resumed much later. A directory in the saved
+    // path can have been replaced by a link while the connection was down.
+    private async Task CheckRemoteParentsAsync(string path, CancellationToken token)
+    {
+        for (int end = path.IndexOf('/', 1); end > 0; end = path.IndexOf('/', end + 1))
+        {
+            var info = (await client.GetAsync(path[..end], token).ConfigureAwait(false)).Attributes;
+            if (info.IsSymbolicLink || !info.IsDirectory)
+                throw new IOException(CoreMessages.T("远端文件类型已改变。"));
+        }
+    }
+
     public Task<IReadOnlyList<TransferPlan>> PlanAsync(bool upload, string local, string remote, CancellationToken token)
         => WithClientAsync<IReadOnlyList<TransferPlan>>(async () =>
     {
         var plans = new List<TransferPlan>();
+        await CheckRemoteParentsAsync(remote, token).ConfigureAwait(false);
         var pending = new Stack<(string Local, string Remote, int Depth)>();
         pending.Push((Path.GetFullPath(local), remote, 0));
         var destinations = new HashSet<string>(upload ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
@@ -153,6 +166,7 @@ public sealed partial class RemoteFiles
     {
         if (plan.Id == Guid.Empty) throw new ArgumentException(CoreMessages.T("无效的任务编号。"));
         CheckLocalPath(plan.Local);
+        await CheckRemoteParentsAsync(plan.Remote, token).ConfigureAwait(false);
         if (plan.Directory)
         {
             if (plan.Upload)
@@ -162,7 +176,12 @@ public sealed partial class RemoteFiles
                 if (existing is null) await client.CreateDirectoryAsync(plan.Remote, token).ConfigureAwait(false);
                 else if (!existing.IsDirectory) throw new IOException(CoreMessages.T("目标不是文件夹。"));
             }
-            else Directory.CreateDirectory(plan.Local);
+            else
+            {
+                if (await RemoteInfoAsync(plan.Remote, token).ConfigureAwait(false) is not { IsDirectory: true })
+                    throw new IOException(CoreMessages.T("远端文件类型已改变。"));
+                Directory.CreateDirectory(plan.Local);
+            }
             return;
         }
         await CheckTransferAsync(plan, token).ConfigureAwait(false);
@@ -181,6 +200,7 @@ public sealed partial class RemoteFiles
                 }
                 await ContinueAsync(input, output, plan.Size, progress, token).ConfigureAwait(false);
             }
+            await CheckRemoteParentsAsync(plan.Remote, token).ConfigureAwait(false);
             await CheckTransferAsync(plan, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (plan.Replace) await Task.Run(() => client.RenameFile(plan.Partial, plan.Remote, isPosix: true), token).ConfigureAwait(false);
@@ -193,6 +213,7 @@ public sealed partial class RemoteFiles
             await using (var output = new FileStream(plan.Partial, File.Exists(plan.Partial) ? FileMode.Open : FileMode.CreateNew,
                 FileAccess.ReadWrite, FileShare.None, 65536, true))
                 await ContinueAsync(input, output, plan.Size, progress, token).ConfigureAwait(false);
+            await CheckRemoteParentsAsync(plan.Remote, token).ConfigureAwait(false);
             await CheckTransferAsync(plan, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(plan.Partial, plan.Local, plan.Replace);
@@ -205,7 +226,10 @@ public sealed partial class RemoteFiles
         if (plan.Upload)
         {
             if (await RemoteInfoAsync(plan.Partial, token).ConfigureAwait(false) is { IsRegularFile: true })
+            {
+                await CheckRemoteParentsAsync(plan.Partial, token).ConfigureAwait(false);
                 await client.DeleteFileAsync(plan.Partial, token).ConfigureAwait(false);
+            }
         }
         else
         {

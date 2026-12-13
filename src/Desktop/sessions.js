@@ -33,7 +33,13 @@ function fitActive(){
 }
 function activate(id){
   if(id&&!app.tabs.has(id))return;
-  if(id!==app.active)closeFind();
+  if(id!==app.active){
+    closeFind();leaveDirectorySync(currentTab());
+    if(id&&app.splitPair&&!app.splitPair.includes(id)&&app.splitPair.every(k=>app.tabs.has(k))){
+      const side=app.splitPair.indexOf(app.active);
+      app.splitPair[side<0?0:side]=id;
+    }
+  }
   app.active=id;
   $("home").hidden=!!id;$("work").hidden=!id;
   layoutTerminals();
@@ -60,6 +66,7 @@ function base64(text){
 }
 function send(t,text){
   if(t?.stage!=="connected"){notify("请选择已连接的 SSH 会话。");return;}
+  noteShellInput(t,text);
   return api("session.input",{sessionId:t.id,data:base64(text)}).catch(e=>notify(e.message));
 }
 function verifiedServer(server){
@@ -123,19 +130,23 @@ async function connect(server,replaceId,batch,saved){
     pwd.value="";
     if(secretText===null||batch?.cancelled)return;
   }
-  if(replaceId)await closeTab(replaceId);
+  const detached=!!(replaceId&&app.tabs.get(replaceId)?.detached);
+  if(replaceId)await closeTab(replaceId,true);
   server=verifiedServer(server);
-  const t=createTerminal(server,crypto.randomUUID(),batch),{id,term}=t;
+  const prior=app.active;
+  const t=createTerminal(server,crypto.randomUUID(),batch,!saved&&!!prior&&prefs().autoSelect===false),{id,term}=t;
+  t.detached=detached;
   if(saved)restoreView(t,saved);
   term.writeln("正在连接 "+server.host+"…");
   try{
     const expectedRevision=app.state.revision;
-    const opening=api("session.open",{...dimensions(t),title:server.name+" · "+server.username+"@"+endpoint(server),serverId:server.id,expectedVersion:server.version,secret:secretText,...via});
+    const opening=api("session.open",{...dimensions(t),previousId:replaceId,title:server.name+" · "+server.username+"@"+endpoint(server),serverId:server.id,expectedVersion:server.version,secret:secretText,...via});
     via=undefined;
     if(!saveAfterLogin)secretText=undefined;
     await opening;
     if(!app.tabs.has(id)||t.stage!=="pending")return;
     t.stage="connected";
+    void restoreFileQueue(t);
     rememberVisit(server);
     if(saveAfterLogin&&secretText){
       try{
@@ -170,11 +181,12 @@ async function disconnect(id){
   await api("session.close",{sessionId:id});
   if(app.tabs.has(id))ended(t);
 }
-async function closeTab(id){
+async function closeTab(id,replacing=false){
   const t=app.tabs.get(id);if(!t||t.closing)return;
   t.closing=true;
   try {await api("session.close",{sessionId:id});}
   finally{
+    if(t.detached&&!replacing)await api("app.forget",{sessionId:id}).catch(()=>{});
     forgetTab(t);
   }
 }
@@ -203,6 +215,7 @@ async function onBridge(message){
   if(message.event==="workspace.changed"){setState(message.state);return;}
   if(message.event==="rdp.changed"){await refreshDesktops();return;}
   if(message.event==="sftp.progress"){
+    if(app.transfer===message.operationId&&message.sessionId)return updateBatchProgress(message);
     if(app.transfer===message.operationId)status("多机上传　已处理 "+message.completed+" / "+message.total+"　成功 "+message.uploaded+"　跳过 "+message.skipped);
     return;
   }
@@ -211,11 +224,15 @@ async function onBridge(message){
     notify(message.error);return;
   }
   const t=app.tabs.get(message.sessionId);if(!t)return;
+  if(message.event==="session.inputSent")return noteShellInput(t,undefined,message.revision);
+  if(message.event==="session.focus")return activate(t.id);
+  if(message.event==="session.refreshFiles"){if(t.dir&&!t.listing)void listFiles(t,t.dir);return;}
   if(message.event==="session.zmodem")return zModemEvent(t,message);
   const sessionId=t.id;
   if(message.event==="session.output"){
     const bytes=Uint8Array.from(atob(message.data),c=>c.charCodeAt(0));
-    t.term.write(bytes,()=>api("session.ack",{sessionId,seq:message.seq}).catch(()=>{}));
+    const parsed=beginShellOutput(t,bytes,message.seq);
+    t.term.write(bytes,()=>{parsed();api("session.ack",{sessionId,seq:message.seq}).catch(()=>{});});
   }else if(message.event==="session.closed")ended(t,message.error);
   else if(message.event==="session.hostKey"){
     const changed=!!message.previousFingerprint;
@@ -228,7 +245,7 @@ async function onBridge(message){
     if(t.stage==="pending")await api("session.trust",{sessionId,requestId:message.requestId,decision:result||"cancel"});
   }
 }
-function createTerminal(server,id,batch=null){
+function createTerminal(server,id,batch=null,background=false){
   const pane=el("div","pane");
   const term=new Terminal({...terminalOptions(),allowProposedApi:true,macOptionIsMeta:true});
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);
@@ -241,6 +258,7 @@ function createTerminal(server,id,batch=null){
     if(t.stage==="connected")send(t,text);
   });
   term.onResize(()=>{if(t.stage==="connected") api("session.resize",dimensions(t)).catch(()=>{});});
-  activate(id);
+  if(background){layoutTerminals();renderTabs();renderTree();}
+  else activate(id);
   return t;
 }

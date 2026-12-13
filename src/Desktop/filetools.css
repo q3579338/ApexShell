@@ -2,6 +2,8 @@
 #files .tools{gap:2px;padding:4px 7px}
 #files .tools button{min-height:28px}
 #files .tools button[aria-pressed=true]{background:var(--select);color:var(--blue)}
+#fileFollow.twoWay{position:relative}
+#fileFollow.twoWay:after{content:"↔";position:absolute;right:-1px;bottom:0;background:var(--select);font:bold 13px/11px sans-serif}
 #fileBack svg{transform:rotate(180deg)}
 #fileCount{white-space:nowrap;padding-inline:5px;font-variant-numeric:tabular-nums}
 #filePause{font-size:12px;min-height:23px;padding:2px 7px}
@@ -28,6 +30,9 @@
 #files .browser td svg.folder{color:#b88925}
 #fileMessage:empty{display:none}
 #context{max-height:calc(100vh - 10px);overflow-y:auto}
+.commandChoices{position:fixed;z-index:12;width:min(465px,calc(100vw - 8px));overflow:auto;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px #0002;padding:3px}
+.commandChoices button.plain{display:block;width:100%;min-height:27px;text-align:left;font:13px/1.45 "Apex Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.commandChoices button[aria-selected=true]{background:var(--select);box-shadow:inset 3px 0 var(--blue)}
 .fileVisits{max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:5px}
 .fileVisits>button{display:flex;justify-content:flex-start;width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}
 .fileVisits>p,.fileJob{padding:8px 10px;overflow-wrap:anywhere}

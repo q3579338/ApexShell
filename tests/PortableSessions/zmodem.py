@@ -43,8 +43,8 @@ def packet(data, end):
             (b'\x11' if end == 0x6b else b''))
 
 
-def offer(name, size):
-    metadata = f'{name}\0{size} 0 0 0 1 {size}\0'.encode()
+def offer(name, size, remaining=1):
+    metadata = f'{name}\0{size} 0 0 0 {remaining} {size}\0'.encode()
     return header(4, 0x01000000, binary=True) + packet(metadata, 0x6b)
 
 
@@ -140,9 +140,12 @@ async def exercise(wire, root, password):
         await wire.rpc('session.zUpload', sessionId=tab, requestId='stale', path=str(source), fail=True)
         await wire.rpc('session.zDownload', sessionId=tab, requestId=request, path=str(root / 'wrong'), fail=True)
         await wire.rpc('session.zUpload', sessionId=tab, requestId=request, path='../source.bin', fail=True)
-        await wire.rpc('session.zUpload', sessionId=tab, requestId=request, path=str(source))
+        second_file = root / 'extra.bin'
+        second_file.write_bytes(payload)
+        await wire.rpc('session.zUpload', sessionId=tab, requestId=request, paths=[str(source), str(source)], fail=True)
+        await wire.rpc('session.zUpload', sessionId=tab, requestId=request, paths=[str(source), str(second_file)])
         await wire.rpc('session.zUpload', sessionId=tab, requestId=request, path=str(source), fail=True)
-        await expect(offer(source.name, len(large)))
+        await expect(offer(source.name, len(large), remaining=2))
         await event('transferring', upload=True, requestId=request)
         for offset in range(0, len(large), 65536):
             send(header(9 if offset == 0 else 3, offset))
@@ -155,11 +158,15 @@ async def exercise(wire, root, password):
                 block.extend(header(11, end, binary=True))
             await expect(block)
         send(ready)
+        await expect(offer(second_file.name, len(payload)))
+        send(header(9, 0))
+        await expect(header(10, 0, binary=True) + packet(payload, 0x68) + header(11, len(payload), binary=True))
+        send(ready)
         await expect(header(8))
         send(header(8))
         await expect(b'OO')
-        assert (await event('done', requestId=request))['completed'] == 1
-        print('PASS split rz command, request binding, single use and byte-exact upload across 3 acknowledged blocks')
+        assert (await event('done', requestId=request))['completed'] == 2
+        print('PASS multi-file split rz command, request binding, single use and byte-exact upload across 3 acknowledged blocks')
 
         first = await receive('item.bin', len(payload))
         await wire.rpc('session.zDownload', sessionId=tab, requestId=first, path=str(source), replace=True, fail=True)

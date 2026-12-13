@@ -103,6 +103,7 @@ window.apex={subscribe(){},async request(method,args){
     case "app.info":return {platform:"linux",version:"fixture"};
     case "app.layout":case "app.ready":return {};
     case "rdp.list":return {items:[]};
+    case "app.local":return {downloads:"/home/demo/Downloads",startup:false};
     case "workspace.state":return {id:"fixture",name:"Fixture",revision:1,unlocked:true,
       settings:{...defaults,opacity:53},nodes:[],groups:[],servers:[],keys:[],commands:[],
       commandGroups:[],trash:[],workspaces:[{id:"fixture",name:"Fixture"}]};

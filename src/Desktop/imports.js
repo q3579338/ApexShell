@@ -16,7 +16,16 @@ async function importCenter(){
     const formats=select(importFormats,source),location=select([["file","单个配置文件"],["folder","整个文件夹"]],folder?"folder":"file");
     formats.id="importSource";location.id="importLocation";
     const where=label("读取范围",location),help=paragraph(""),sample=el("code","importSample",
-      "名称,主机,端口,用户名,分组,协议,备注\n测试,example.org,22,demo,开发/测试,SSH,测试环境");
+      "名称,主机,端口,用户名,分组,协议\n示例,example.org,22,demo,开发/测试,SSH");
+    const saved=el("span","hint");saved.setAttribute("role","status");
+    const template=btn(tr("另存 CSV 模板","Save CSV template…","另存 CSV 範本"),async()=>{
+      template.disabled=true;saved.textContent="";
+      try{
+        if(await api("app.csvTemplate"))saved.textContent=tr("模板已保存。","Template saved.","範本已儲存。");
+      }catch{saved.textContent=tr("保存失败，请选择可写目录和未使用的文件名。","Use a writable folder and a new file name.","儲存失敗，請選擇可寫入的目錄和未使用的檔名。");}
+      finally{template.disabled=false;}
+    },"","download");
+    const templateBar=el("div","bar importExtras",template,saved);
     const backup=btn("导入 ApexShell 加密备份",null,"plain","import");
     const matchOption=check(uiText("按连接自动匹配私钥"),match),cmdOption=check(uiText("预览快捷命令和终端设置"),commands);
     const extras=el("div","bar importExtras",matchOption,cmdOption);
@@ -26,13 +35,13 @@ async function importCenter(){
       const isFinal=formats.value==="FinalShell";
       extras.hidden=!isFinal;
       detail.textContent=uiText(isFinal?"不导入登录密码、转发规则或启动命令。已有连接只补配缺失的私钥。":"仅导入选中的连接信息。密码、私钥和启动命令不会迁移。需要代理或密钥的连接请在导入后配置。");
-      help.textContent=uiText(text);sample.hidden=formats.value!=="Csv";
+      help.textContent=uiText(text);sample.hidden=templateBar.hidden=formats.value!=="Csv";saved.textContent="";
       where.hidden=mode!=="both";
       if(mode!=="both")location.value=mode||"file";
     };
     formats.onchange=refresh;refresh();
     const preview=await modal("导入连接",[
-      label("配置来源",formats),where,help,sample,
+      label("配置来源",formats),where,help,sample,templateBar,
       extras,detail,
       backup
     ],"选择并预览",async()=>{
@@ -208,7 +217,7 @@ async function reviewConnections(preview){
   };
   find.oninput=()=>{
     const term=find.value.trim().toLowerCase();
-    filtered=rows.filter(r=>[r.name,r.host,r.username,r.folder].some(s=>s.toLowerCase().includes(term)));
+    filtered=rows.filter(r=>[r.name,r.host,endpoint(r),r.username,r.folder].some(s=>s.toLowerCase().includes(term)));
     page=0;render();
   };
   render();
@@ -228,7 +237,7 @@ async function reviewConnections(preview){
       return "done";
     },{wide:true,alternative:"重新选择"});
     if(committed){
-      if(!app.active){app.group=null;app.filter=$("search").value="";renderTree();renderHome();}
+      if(!app.active){resetConnectionFilters();renderTree();renderHome();}
       const repaired=rows.filter(r=>r.repair&&selected.has(r.index)).length;
       const summary=[uiText("新增连接")+" "+(selected.size-repaired)];
       if(repaired)summary.push(uiText("已补配私钥")+" "+repaired);
@@ -245,21 +254,48 @@ async function reviewConnections(preview){
   }
 }
 
+async function replaceManagedKey(key,expectedRevision){
+  const file=await api("app.pick",{kind:"key"});
+  if(!file)return;
+  const pwd=secret(uiText("未加密可留空")),used=key.usage,trash=key.trashUsage;
+  const agree=check(tr("我确认替换此条目的私钥","Replace the private key for this entry","我確認替換此項目的私鑰"));
+  agree.firstChild.id="confirmKeyReplacement";
+  const impact=tr(
+    "已关联 "+used+" 条连接，回收站中另有 "+trash+" 条。下次连接时将使用新私钥。原始文件不变。",
+    "Linked connections: "+used+" active and "+trash+" in Trash. Future connections will use the new key. Source files are unchanged.",
+    "已關聯 "+used+" 條連線，資源回收筒中另有 "+trash+" 條。下次連線時將使用新私鑰。原始檔案不變。");
+  try{
+    return await modal(tr("替换托管私钥","Replace managed key","替換託管私鑰"),[
+      paragraph(key.name,""),el("b","",tr("原密钥 SHA-256 指纹","Current key SHA-256 fingerprint","原金鑰 SHA-256 指紋")),
+      el("code","",key.fingerprint),paragraph(tr("新私钥文件","New private key file","新私鑰檔案")+"　"+file.name,""),
+      label(uiText("私钥口令"),pwd),paragraph(impact,"importNotice"),agree
+    ],tr("确认替换","Replace key","確認替換"),()=>{
+      if(!agree.firstChild.checked)throw new Error(tr("请先勾选确认替换。","Check the box to confirm replacement.","請先勾選確認替換。"));
+      return mutate("key.replace",{id:key.id,expectedRevision,expectedFingerprint:key.fingerprint,
+        fileToken:file.token,passphrase:pwd.value,confirmed:true});
+    },{danger:true,safe:true});
+  }finally{pwd.value="";}
+}
+
 async function keyManager(){
-  let chosen;
+  let chosen,replaced;
   while(app.state.unlocked){
-    const keys=app.state.keys,list=el("div","managedKeys"),info=el("div","managedKeyInfo");
+    const {keys,revision}=app.state,list=el("div","managedKeys"),info=el("div","managedKeyInfo");
     const add=btn("导入本机私钥",null,"","plus"),rename=btn("改名",null,"","edit"),remove=btn("删除",null,"","trash");
+    const replace=btn(tr("替换私钥","Replace key","替換私鑰"),null,"","refresh");
     function show(key){
       chosen=key?.id;
       for(const row of list.children)row.classList.toggle("selected",row.dataset.id===chosen);
-      rename.disabled=remove.disabled=!key;
+      rename.disabled=replace.disabled=remove.disabled=!key;
       info.replaceChildren();
       if(!key)return;
       const uses=key.usage??app.state.servers.filter(s=>s.managedKeyId===chosen).length,trash=key.trashUsage||0;
       remove.disabled=uses+trash>0;
+      if(key.id===replaced)info.append(paragraph(tr("私钥已替换，以下为新指纹。","Key replaced. The new fingerprint is shown below.","私鑰已替換，下方為新指紋。")));
       info.append(el("b","","SHA-256 指纹"),el("code","",key.fingerprint),
-        paragraph("正在使用 "+uses+" 条　·　回收站 "+trash+" 条"+(remove.disabled?"。解除所有关联后才能删除。":"")));
+        paragraph(tr("正在使用 "+uses+" 条　·　回收站 "+trash+" 条"+(remove.disabled?"。解除所有关联后才能删除。":""),
+          "Linked connections "+uses+" · In Trash "+trash+(remove.disabled?". Unlink all connections before deleting this key.":""),
+          "正在使用 "+uses+" 條　·　資源回收筒 "+trash+" 條"+(remove.disabled?"。解除所有關聯後才能刪除。":""))));
     }
     for(const key of keys){
       const row=btn("",()=>show(key),"item","key");
@@ -268,17 +304,20 @@ async function keyManager(){
     }
     if(!keys.length)list.append(paragraph("这里还没有托管密钥。导入后可在 SSH 连接中选择。"));
     show(keys.find(k=>k.id===chosen)||keys[0]);
-    const action=await modal("托管密钥",[el("div","bar",add,el("div","fill"),rename,remove),list,info,
+    const action=await modal("托管密钥",[el("div","bar managedKeyActions",add,el("div","fill"),rename,replace,remove),list,info,
       paragraph("仅管理当前工作区中的密钥。导入时请选择自己的私钥文件。")],"关闭",()=>null,
       {wide:true,only:true,ready:finish=>{
-        add.onclick=()=>finish("add");rename.onclick=()=>finish("rename");remove.onclick=()=>finish("remove");
+        add.onclick=()=>finish("add");rename.onclick=()=>finish("rename");replace.onclick=()=>finish("replace");remove.onclick=()=>finish("remove");
         list.querySelector(".selected")?.scrollIntoView({block:"nearest"});
       }});
     if(!action)return;
     const key=keys.find(k=>k.id===chosen);
+    replaced=null;
     if(action==="add"){
       await importKey();
       chosen=app.state.keys.find(k=>!keys.some(previous=>previous.id===k.id))?.id||chosen;
+    }else if(action==="replace"){
+      if(await replaceManagedKey(key,revision))replaced=key.id;
     }else if(action==="rename"){
       const name=field(key.name);
       await modal("密钥改名",[label("名称",name),paragraph("已关联的连接会继续使用同一把密钥。")],"保存",

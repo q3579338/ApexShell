@@ -72,7 +72,7 @@ async def run():
                     proc.stdout.write("\r\n\x1b]7;file://workspace/documents/.config%20demo/logs\x07demo@workspace:~$ ")
                 elif line.strip() == "fixture-osc-home":
                     proc.stdout.write("\r\n\x1b]7;file://workspace/\x07demo@workspace:~$ ")
-                elif line.strip() == "fixture-check":
+                elif line.strip() in ("fixture-check", "fixture-history"):
                     proc.stdout.write("input-received\r\ndemo@workspace:~$ ")
                 elif line.strip() == "fixture-after-ctrl-c":
                     proc.stdout.write("prompt-works-after-ctrl\r\ndemo@workspace:~$ ")

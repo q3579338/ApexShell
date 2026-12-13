@@ -66,3 +66,18 @@
 .termResults{overflow:auto;min-height:86px;max-height:min(50vh,490px)}
 .termResults .item{display:grid;grid-template-columns:minmax(100px,28%) minmax(0,1fr);gap:12px;border-bottom:1px solid var(--line)}
 .termResults code{text-align:left;font-size:13px}
+#protocolFilter{align-self:stretch;margin:0 11px 6px;width:auto;min-height:28px;flex-shrink:0}
+#fields .batchNames,.traceOutput{white-space:pre-wrap;max-height:21vh;overflow:auto;user-select:text;overflow-wrap:anywhere}
+.traceOutput{max-height:52vh;min-height:100px;font:13px/1.55 Apex Mono,monospace;background:var(--soft);padding:12px}
+.batchDetails .bar{padding:6px}
+.batchDetails progress{width:30%}
+#batchProgress{max-width:32vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.auxiliary body>main,.auxiliary #welcome{display:none!important}
+.auxiliary #modal.wide{width:100%;max-width:none;max-height:none;height:100%;margin:0;border:0;border-radius:0;box-shadow:none}
+.auxiliary .wide #form{height:100%;max-height:none}
+.auxiliary .wide #fields{flex:1}
+.auxiliary .metricTabs{flex-wrap:wrap}
+.auxiliary #fields>.metrics:has(.metricList),.auxiliary #fields>.pingPanel{flex:1;display:flex;flex-direction:column;min-height:0}
+.auxiliary .metrics .metricList{flex:1;min-height:0;grid-template-rows:auto minmax(155px,1fr)}
+.auxiliary .metrics .metricScroll{height:100%}
+.auxiliary .pingPanel .pingScroll{flex:1;min-height:135px;max-height:none}

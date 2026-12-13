@@ -31,6 +31,8 @@ function fixture(){
 let state;
 window.apex={subscribe:()=>{},request:async(method,args)=>{
   switch(method){
+    case "app.liveTargets":return [];
+    case "app.local":return {downloads:"/home/demo/Downloads",startup:false};
     case "app.info":return {version:"test",platform:"linux"};
     case "workspace.state":return state=fixture();
     case "settings.save":

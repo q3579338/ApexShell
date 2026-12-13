@@ -41,6 +41,7 @@ internal sealed partial class WorkspaceHost : IDisposable
     }
 
     private Session Current => active ?? throw new InvalidOperationException("请先解锁工作区。");
+    public string DirectoryPath => Current.Store.DirectoryPath;
     public PortableVault Vault => Current.Vault;
     public Workspace Workspace => Current.Workspace;
     public PortableCredentials Credentials => Current.Credentials;
@@ -92,6 +93,7 @@ internal sealed partial class WorkspaceHost : IDisposable
             case "commandHistory.record":
             case "commandHistory.toggle":
             case "commandHistory.clear": return ManualHistory(method, args);
+            case "history.files": return FileHistory(args);
             case "history.visit":
             case "history.list":
             case "history.clear": return Recent(method, args);
@@ -123,6 +125,7 @@ internal sealed partial class WorkspaceHost : IDisposable
             case "import.cancel": return CancelImport(args);
             case "key.rename":
             case "key.delete": EditKey(method, args); break;
+            case "key.replace": ReplaceKey(args); break;
             case "key.import":
                 Keys.Save(null, Name(args), FileArgument(args), Text(args, "passphrase"));
                 break;
@@ -299,6 +302,31 @@ internal sealed partial class WorkspaceHost : IDisposable
         catch (CryptographicException e) { throw new IOException("备份密码错误或文件已损坏。", e); }
     }
 
+    private void ReplaceKey(JsonElement args)
+    {
+        if (!Flag(args, "confirmed") || !args.TryGetProperty("expectedRevision", out _))
+            throw new ArgumentException("请先确认替换私钥及其关联连接。");
+        if (Id(args) is not Guid id || !Keys.Entries.TryGetValue(id, out var key) ||
+            key.Fingerprint != Text(args, "expectedFingerprint"))
+            throw new ArgumentException("密钥已移除或更改，请重新选择。");
+        var path = FileArgument(args);
+        try
+        {
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new ArgumentException("请选择本机私钥文件。");
+            // Keep the original ID and label. A different window or an external library update
+            // must not let an old confirmation replace another entry.
+            if (new SshKeyLibrary(DirectoryPath, Vault).Entries.GetValueOrDefault(id) != key)
+                throw new InvalidOperationException("工作区密钥库已变化，请重新打开工作区。");
+            Keys.Save(id, key.Name, path, Text(args, "passphrase"));
+        }
+        catch (KeyPasswordRequiredException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException("无法替换私钥，请检查文件、私钥口令和工作区权限。", ex);
+        }
+    }
+
     private object Export(JsonElement args)
     {
         var session = Current;
@@ -307,14 +335,29 @@ internal sealed partial class WorkspaceHost : IDisposable
         var path = FileArgument(args);
         if (!Path.GetExtension(path).Equals(".apexbak", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("备份文件的扩展名应为 .apexbak。");
-        if (File.Exists(path) || Directory.Exists(path)) throw new IOException("此备份已存在，请选择新文件名。");
+        static (long Length, DateTime Modified) ExistingBackup(string file)
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("备份目标已更改，请重新选择文件。");
+            return (info.Length, info.LastWriteTimeUtc);
+        }
+        var replace = Flag(args, "replace");
+        if (!replace && (File.Exists(path) || Directory.Exists(path)))
+            throw new IOException("此备份已存在，请确认替换或选择新文件名。");
+        var original = replace ? ExistingBackup(path) : default;
         var summary = new BackupSummary(Workspace.Servers.Count, Workspace.Groups.Count, session.Commands.Count, Keys.Entries.Count);
-        // The Windows exporter permits overwrites after confirmation. The bridge only publishes a new file.
+        // Stage in the destination directory. Never truncate or remove an existing backup first.
         var temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.apexbak");
         try
         {
             WorkspaceBackup.Export(session.Store.DirectoryPath, temp, Text(args, "password") ?? "", summary);
-            File.Move(temp, path);
+            if (replace)
+            {
+                if (ExistingBackup(path) != original) throw new IOException("备份目标已更改，请重新选择文件。");
+                File.Replace(temp, path, null);
+            }
+            else File.Move(temp, path);
         }
         finally { File.Delete(temp); }
         return new { Path = path, Summary = summary };

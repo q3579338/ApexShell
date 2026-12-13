@@ -35,10 +35,10 @@ const createKey=()=>require("node:crypto").generateKeyPairSync("rsa",{modulusLen
 fs.writeFileSync(replacement,createKey());
 for(const [id,name,secret_key_id] of [["alpha","测试站 Alpha",1],["beta","测试站 Beta",1],["gamma","测试站 Gamma",2]])
   fs.writeFileSync(path.join(conn,id+"_connect_config.json"),JSON.stringify({id,name,host:id+".example.org",user_name:"demo",authentication_type:2,secret_key_id}));
-let queueSource=local;
+let queueSource=local,extraBatch=null;
 dialog.showOpenDialog=async(_,options)=>({filePaths:[options.title.includes("备份")?backup:
   options.title.includes("配置文件夹")?source:options.title.includes("本地私钥")?replacement:
-  options.title.includes("背景图片")?path.join(out,"connections.png"):queueSource]});
+  options.title.includes("背景图片")?path.join(out,"connections.png"):queueSource,...(extraBatch&&options.properties.includes("multiSelections")?[extraBatch]:[])]});
 dialog.showSaveDialog=async(_,options)=>({filePath:options.title.includes("备份")?backup:path.join(out,"received.txt")});
 let rdp=false,proxiedFile=null,rejectClient=false;
 shell.openPath=async file=>{
@@ -101,6 +101,13 @@ async function test(w){
   }
   await ev("mutate('server.save',{name:'远程桌面',host:'127.0.0.1',username:'demo',protocol:'rdp',password:'demo-only'}).then(()=>true)");
   await shot("connections");
+  await ev("$('protocolFilter').value='rdp';$('protocolFilter').dispatchEvent(new Event('change'));void 0");
+  await wait("homeRows().length===1&&homeRows()[0].protocol==='rdp'");
+  await ev("$('protocolFilter').value='';$('protocolFilter').dispatchEvent(new Event('change'));void 0");
+  await wait("homeRows().length===3");
+  await ev("void showOptions(5)");await modal("选项");await wait("document.querySelector('.localDirectory')?.textContent.length>1");
+  await click("#dismiss");await closed();
+  log("PASS RDP-only filter and device-local preferences");
   await ev("void connect(app.state.servers.find(s=>s.protocol==='rdp'))");
   await modal("打开远程桌面");await ok();await closed();
   for(let i=0;i<40&&!rdp;i++)await pause(30);
@@ -211,13 +218,14 @@ async function test(w){
   const moved=await ev("app.active");
   await ev("send(currentTab(),'fixture-check\\r').then(()=>true)");
   await wait("Array.from({length:currentTab().term.rows},(_,i)=>currentTab().term.buffer.active.getLine(i)?.translateToString()).join('').includes('input-received')");
-  await ev("detachTab(currentTab()).then(()=>true)");
+  await ev("fileView(currentTab()).follow=false;detachTab(currentTab()).then(()=>true)");
   await wait("app.tabs.size===1");
   const other=BrowserWindow.getAllWindows().find(win=>win!==w);
   assert(other);
   const peer=src=>other.webContents.executeJavaScript(src);
   for(let i=0;i<75&&!(await peer("currentTab()?.stage==='connected'"));i++)await pause(40);
   assert.equal(await peer("app.active"),moved);
+  assert.equal(await peer("fileView(currentTab()).follow"),false);
   await pause(200);
   assert(await peer("Array.from({length:currentTab().term.rows},(_,i)=>currentTab().term.buffer.active.getLine(i)?.translateToString()).join('').includes('input-received')"));
   assert(await ev("api('session.resize',{sessionId:"+JSON.stringify(moved)+"}).then(()=>false,()=>true)"));
@@ -247,7 +255,47 @@ async function test(w){
   for(let i=0;i<50&&!(await peer("currentTab().term.getSelection().includes('回环结果')"));i++)await pause(40);
   assert(await peer("currentTab().term.getSelection().includes('回环结果')"));
   log("PASS cross-window terminal search and jump to matching line");
-  await peer("closeTab(app.active).then(()=>true)");other.close();await pause(240);
+  const targets=await ev("api('app.liveTargets')");
+  assert.equal(targets.length,2);
+  assert(targets[0].here&&!targets[1].here&&targets[1].id===moved);
+  await ev("void showPing()");await modal("多地点 Ping");
+  assert.equal(await ev("document.querySelectorAll('.pingTable tbody tr').length"),3);
+  await click("#dismiss");await closed();
+  await ev("api('app.monitorWindow',{kind:'dashboard'})");
+  const side=BrowserWindow.getAllWindows().find(win=>win!==w&&win!==other);
+  assert(side);
+  for(let i=0;i<100&&!(await side.webContents.executeJavaScript("!!document.querySelector('.metrics')"));i++)await pause(40);
+  assert(await side.webContents.executeJavaScript("app.aux&&app.tabs.size===2&&!!document.querySelector('.metrics')"));
+  const sampled="app.tabs.size===2&&[...app.tabs.values()].every(t=>t.snapshot?.processes?.length)";
+  for(let i=0;i<80&&!await side.webContents.executeJavaScript(sampled);i++)await pause(90);
+  assert(await side.webContents.executeJavaScript(sampled));
+  assert(await side.webContents.executeJavaScript("Math.abs(document.getElementById('modal').offsetWidth-innerWidth)<2"));
+  fs.writeFileSync(path.join(out,"monitor-window.png"),(await side.webContents.capturePage()).toPNG());
+  assert(await side.webContents.executeJavaScript("api('app.pick',{kind:'source'}).then(()=>false,()=>true)"));
+  assert(await ev("!$('modal').open&&currentTab().stage==='connected'"));
+  side.close();await pause(200);
+  extraBatch=path.join(out,"other-file.txt");fs.writeFileSync(extraBatch,"second file");
+  await ev("void batchUpload()");await modal("多机上传");await action("全选");
+  await ev("document.querySelector('#fields label input').value='/';void 0");
+  await ok();await modal("向 2 个会话上传");await ok();await modal("上传完成 2 / 4");
+  assert.match(await ev("document.querySelector('#fields b').textContent"),/跳过 2/);
+  await ok();await closed();extraBatch=null;
+  other.close();await wait("app.tabs.size===2&&[...app.tabs.values()].every(t=>t.stage==='connected')");
+  for(let i=0;i<40&&!other.isDestroyed();i++)await pause(50);
+  assert(other.isDestroyed());
+  assert(await ev("app.tabs.has("+JSON.stringify(moved)+")"));
+  assert.equal(await ev("fileView(app.tabs.get("+JSON.stringify(moved)+")).follow"),false);
+  await ev("disconnect("+JSON.stringify(moved)+").then(()=>true)");
+  await ev("detachTab(app.tabs.get("+JSON.stringify(moved)+")).then(()=>true)");
+  await wait("app.tabs.size===1");
+  const closedWindow=BrowserWindow.getAllWindows().find(win=>win!==w);
+  assert(closedWindow);
+  for(let i=0;i<80&&!await closedWindow.webContents.executeJavaScript("currentTab()?.stage==='closed'");i++)await pause(40);
+  assert(await closedWindow.webContents.executeJavaScript("currentTab()?.stage==='closed'"));
+  closedWindow.close();
+  await wait("app.tabs.size===2&&app.tabs.get("+JSON.stringify(moved)+")?.stage==='closed'");
+  await ev("closeTab("+JSON.stringify(moved)+").then(()=>true)");
+  log("PASS cross-window batch targets, independent live monitor, Ping and return of original shell on window close");
   assert(await ev("app.tabs.size===1&&currentTab().stage==='connected'"));
   log("PASS detached original terminal id and screen without login, shared settings, window-scoped I/O, opt-in multi-window sending and real output compare");
   const stale=await ev("(async()=>{const t=currentTab();await mutate('server.save',{id:t.server.id,port:22});try{await connect(t.server);}catch(e){return e.message.includes('更改');}return false})()");

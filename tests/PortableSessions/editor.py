@@ -144,7 +144,7 @@ def run(shell, width, height):
     with tempfile.TemporaryDirectory(prefix="apex-editor-") as temp:
         root = Path(temp)
         source = (SOURCE / "index.html").read_text(encoding="utf-8")
-        names = {"interface.js", "files.js", "highlight.js", "filetools.js", "language.js",
+        names = {"interface.js", "files.js", "pathsync.js", "highlight.js", "filetools.js", "language.js",
                  "desktop.css", "filetools.css", "language.css"}
         source = re.sub(r'<(?:link|script)\b[^\n]*?(?:src|href)="([^"]+)"[^\n]*\n',
                         lambda m: m[0] if m[1] in names else "", source)

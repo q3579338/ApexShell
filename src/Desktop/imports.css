@@ -27,7 +27,8 @@ dialog.wide:has(.importRows){width:min(736px,95vw)}
 .keySummary b,.importRows .importKeyNote{color:#17643e;font-size:13px}
 .importKey.attention b{color:#86501a}
 .keyPrint{color:var(--muted);font-size:12px;user-select:text}
-.importExtras,.importCommands{flex-wrap:wrap}
+.importExtras,.importCommands,.managedKeyActions{flex-wrap:wrap}
+.importExtras .hint{overflow-wrap:anywhere}
 #fields:has(.importKeys:not([hidden])){gap:9px}
 #fields:has(.importKeys:not([hidden])) .importRows{max-height:min(248px,28vh)}
 @media(max-height:660px){

@@ -51,6 +51,7 @@ dotnet run --project tests/PortableWorkspace -c Release
 python -B tests/PortableSessions/loopback.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableSessions/routes.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableSessions/filetools.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
+python -B tests/PortableSessions/resume.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableSessions/zmodem.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableSessions/ping.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
 python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Release/net10.0/ApexShell.Bridge.dll
@@ -72,7 +73,11 @@ python -B tests/PortableSessions/metrics.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/editor.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/appearance.py /path/to/chrome-headless-shell /path/to/ApexShell.Bridge
 node tests/PortableDesktop/controllers.cjs
+node tests/PortableDesktop/input5.cjs
+node tests/PortableDesktop/native5.cjs
 ```
+
+`resume.py` 使用回环 SFTP 检查重启续传、文件变化及连接身份不匹配。输入测试覆盖历史草稿和补全。`native5.cjs` 用模拟的系统接口检查本机设置、CSV 和外部编辑器交接。独立窗口、拆出合回及跨窗上传由下方 Electron 检查覆盖。此处的模拟测试不能代替 macOS 和 Linux 桌面实测。
 
 ### 验证目标平台的后端
 

@@ -5,7 +5,7 @@ const schemes=[
 ];
 const defaults={font:"DejaVu Sans Mono",size:14,theme:4,cursorBlink:true,scrollback:6000,
   rightClick:4,middleClick:0,copyOnSelect:false,doubleCtrl:true,altHistory:true,confirmClose:false,shortcuts:{},
-  opacity:14,backgroundId:"",closeToTray:false};
+  opacity:14,backgroundId:"",closeToTray:false,autoSelect:true,clipboardKeys:true};
 const prefs=()=>app.state?.settings||defaults;
 const hotkeys=[
   ["copy","终端 · 复制",67,6],["paste","终端 · 粘贴",86,6],["find","终端 · 查找",70,6],
@@ -111,6 +111,7 @@ async function showOptions(index=0){
   });
   page("终端",el("div","formPage",label("界面语言",language),pair(label("字体",font),label("字号",size),true),pair(label("配色",theme),label("回滚行数",scrollback)),sample,
     el("div","bar",blink,el("span","fill"),restore),option("双击 Ctrl 切换命令输入栏","doubleCtrl"),option("Alt + ↑ 打开命令历史","altHistory"),
+    option("连接成功后切换到新标签页","autoSelect"),option("启用终端复制和粘贴快捷键","clipboardKeys"),
     option("关闭窗口前始终确认","confirmClose"),option("关闭窗口时最小化到托盘","closeToTray"),
     paragraph("这些选项随工作区备份同步。字体不可用时自动使用内置等宽字体。")));
   page("鼠标",el("div","formPage",label("右键",right),label("中键",middle),option("选中文本后自动复制","copyOnSelect"),
@@ -118,6 +119,7 @@ async function showOptions(index=0){
   page("快捷键",shortcutPage(p));
   page("连接列表",columnEditor());
   page("背景图片",backdrop.page);
+  page(uiText("本机设置"),localPage());
   choose(index);
   const ok=await modal("选项",[tabs,...pages],"保存",async()=>{
     backdrop.check();
@@ -216,7 +218,7 @@ function configureHotkeys(){
     ctrlAt=0;
     if(e.altKey&&e.key==="ArrowUp"&&prefs().altHistory&&(terminal||e.target===$("manualCommand"))){prevent();return commandHistory();}
     if(editable)return;
-    if(e.target.closest("#files")&&!e.altKey&&!e.shiftKey)return;
+    if(e.target.closest("#files")&&!e.altKey&&(!e.shiftKey||(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="n"))return;
     const k=e.key.toLowerCase();
     if(e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.altKey&&k==="c"&&t){
       prevent();await send(t,"\x03");t.term.focus();return;
@@ -224,7 +226,10 @@ function configureHotkeys(){
     if((e.altKey||e.metaKey)&&!e.ctrlKey&&!e.shiftKey&&/^Digit[1-9]$/.test(e.code)){
       const id=[...app.tabs.keys()][Number(e.code.at(-1))-1];if(id){prevent();activate(id);}return;
     }
-    if(e.metaKey&&!e.ctrlKey&&["c","v"].includes(k))return;
+    if(e.metaKey&&!e.ctrlKey&&["c","v"].includes(k)){
+      if(terminal&&prefs().clipboardKeys===false)prevent();
+      return;
+    }
     const chord=eventChord(e);
     let action=!e.metaKey&&hotkeys.find(a=>{
       const c=chordFor(a);return c.virtualKey&&c.virtualKey===chord.virtualKey&&c.modifiers===chord.modifiers;
@@ -240,6 +245,7 @@ function configureHotkeys(){
       if(terminal&&["=","-","0","+"].includes(k)){prevent();zoomTerminal(t,k==="0"?0:k==="-"?-1:1);return;}
     }
     if(!action||action==="reconnect"&&(t?.stage!=="closed"||!terminal)||!t&&["close","find","copy","paste"].includes(action))return;
+    if(["copy","paste"].includes(action)&&prefs().clipboardKeys===false)return;
     if(["copy","paste","find"].includes(action)&&!terminal)return;
     prevent();
     const actions={globalSearch:()=>searchTerminals(t?.term.getSelection()),quick:quickFocus,manager:()=>{app.group=null;toggleSidebar(true);activate(null);},newWindow:()=>api("app.window"),

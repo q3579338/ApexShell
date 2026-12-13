@@ -55,6 +55,8 @@ async function nodeManager(){
 }
 
 async function editNode(node){
+  const expectedRevision=app.state.revision,used=node?.usage||0;
+  const trash=used?used-app.state.servers.filter(s=>s.network?.nodeId===node.id).length:0;
   const name=field(node?.name,"默认使用节点地址"),notes=field(node?.notes);
   const link=secret("vless://…"),host=field(),port=numberField(443),uid=secret("UUID 或用户标识");
   const channels=[["tcp","TCP / RAW"],["ws","WebSocket"],["grpc","gRPC"],["xhttp","XHTTP"],["httpupgrade","HTTPUpgrade"]];
@@ -81,7 +83,17 @@ async function editNode(node){
     options.mode.placeholder=net==="grpc"?"gun / multi":"auto";
     tls.hidden=sec==="none";alpn.hidden=sec!=="tls";reality.hidden=sec!=="reality";
   }
-  let edited=false,parsed="",unreadable=false;
+  const confirm=check(tr("确认更改关联连接的线路","Apply the route change to linked connections","確認變更關聯連線的線路"));
+  confirm.firstChild.id="confirmNodeChange";
+  const impact=el("div","formPage nodeChange",paragraph(tr(
+    "此更改会影响 "+used+" 条连接，其中 "+trash+" 条在回收站。下次连接时生效。",
+    "This change affects "+used+" connections, including "+trash+" in Trash. It takes effect on the next connection.",
+    "此變更會影響 "+used+" 條連線，其中 "+trash+" 條在資源回收筒。下次連線時生效。"),"importNotice"),confirm);
+  let edited=false,parsed="";
+  function updateImpact(){
+    confirm.firstChild.checked=false;
+    impact.hidden=!used||!edited&&!link.value.trim();
+  }
   function populate(data,fromLink=false){
     host.value=data.host;port.value=data.port;
     uid.value="";uid.placeholder=fromLink?"••••••••　来自链接":"••••••••　已保存";
@@ -92,14 +104,21 @@ async function editNode(node){
       input.value=value;
       if(input.type==="password")input.placeholder=data.configured.includes(key)?uid.placeholder:key==="encryption"?"none":"";
     }
-    edited=false;unreadable=false;problem.textContent="";refresh();
+    if(fromLink)help.textContent=tr("留空的用户标识和敏感参数将沿用新链接中的值。","Blank user ID and secret fields use the values from the new link.","留空的使用者識別碼和敏感參數將沿用新連結中的值。");
+    edited=false;config.hidden=false;problem.textContent="";refresh();updateImpact();
   }
   if(node){
-    try{populate(await api("node.details",{id:node.id}));}
-    catch{host.value=node.host;port.value=node.port;unreadable=true;problem.textContent="节点配置无法读取。请粘贴新的分享链接后保存。";}
+    try{populate(await api("node.details",{id:node.id,expectedRevision}));}
+    catch(e){
+      if(app.state.revision!==expectedRevision)throw e;
+      config.hidden=true;
+      help.textContent=endpoint(node)+"\n"+tr("无法读取原配置。可只修改名称和备注，原线路会保留。如需替换线路，请粘贴新链接。",
+        "The saved settings cannot be read. Editing the name and notes preserves the original route. Paste a new link to replace it.",
+        "無法讀取原設定。可只修改名稱和備註，原線路會保留。如需替換線路，請貼上新連結。");
+    }
   }
-  config.oninput=()=>edited=true;
-  config.onchange=()=>{edited=true;refresh();};
+  config.oninput=()=>{edited=true;updateImpact();};
+  config.onchange=()=>{edited=true;refresh();updateImpact();};
   options.type.onchange=()=>options.mode.value="";
   const parse=btn("解析填入",async()=>{
     const value=link.value.trim();
@@ -110,24 +129,35 @@ async function editNode(node){
     }catch(e){problem.textContent=e.message;}
     finally{parse.disabled=false;}
   });
-  link.setAttribute("aria-label","VLESS 分享链接");link.maxLength=16384;link.oninput=()=>problem.textContent="";
-  refresh();
+  link.setAttribute("aria-label","VLESS 分享链接");link.maxLength=16384;
+  link.oninput=()=>{problem.textContent="";updateImpact();};
+  refresh();updateImpact();
   const result=await modal(node?"编辑 VLESS 节点":"新增 VLESS 节点",[
-    pair(label("节点名称",name),label("备注",notes)),el("div","bar",link,parse),problem,help,config
+    pair(label("节点名称",name),label("备注",notes)),el("div","bar",link,parse),problem,help,config,impact
   ],"保存",async()=>{
     const value=link.value.trim();
-    if(unreadable&&!value)throw new Error("请先粘贴新的分享链接。");
     if(parsed&&parsed!==value)throw new Error("链接已更改，请重新解析填入。");
     if(value&&!parsed&&edited)throw new Error("已同时填写链接和手动配置。请先解析链接或清空链接。");
+    if(impact.hidden&&used&&(edited||value))updateImpact();
     let details;
     if(edited||(!node&&!value)){
       const fields={};
       for(const [key,control] of Object.entries(options))if(!control.closest("[hidden]"))fields[key]=control.value;
       details={host:host.value,port:Number(port.value),userId:uid.value,options:fields};
     }
-    return mutate("node.save",{id:node?.id,name:name.value,notes:notes.value,link:value,details});
+    const confirmedUsage=confirm.firstChild.checked?used:undefined;
+    try{
+      return await mutate("node.save",{id:node?.id,name:name.value,notes:notes.value,link:value,details,expectedRevision,confirmedUsage});
+    }catch(e){
+      if(!impact.hidden&&!confirmedUsage&&e.message.includes("请先确认")){
+        impact.scrollIntoView({block:"nearest"});
+        throw new Error(tr("请先核对影响范围并勾选确认。","Review the affected connections and check the box to confirm.","請先核對影響範圍並勾選確認。"));
+      }
+      throw e;
+    }
   },{wide:true});
   link.value=uid.value=parsed="";
+  for(const input of Object.values(options))if(input.type==="password")input.value="";
   return result;
 }
 

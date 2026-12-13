@@ -1,6 +1,7 @@
 "use strict";
 const commandBuffer={id:null,history:[],last:null,append:true,loaded:null,epoch:0};
 function resetCommandDraft(){
+  commandBuffer.resetKeys?.();
   Object.assign(commandBuffer,{id:null,history:[],last:null,append:true,loaded:null});commandBuffer.epoch++;
   $("manualCommand").value="";$("cmdReturn").checked=true;
   for(const id of ["sendSaved","sendManual"])$(id).querySelector("select").value="current";
@@ -10,6 +11,151 @@ function selectedCommand(){
 }
 function focusCommand(){
   showDock("commands",false);$("manualCommand").focus();
+}
+const commonCommands=["cd","ls","pwd","cat","head","tail","less","mkdir","date","df","du","free","uptime",
+  "systemctl","journalctl","find","grep","git","clear","exit","whoami","uname","history","echo","printf"];
+function commandArgument(text,caret=text.length){
+  let start=0,end=0,token="",quote="";
+  while(end<text.length){
+    const c=text[end];
+    if(!quote&&(c===" "||c==="\t")){
+      if(end>=caret)break;
+      start=++end;token="";continue;
+    }
+    end++;
+    if(c==="\\"&&quote!=="'"){if(end<text.length)token+=text[end++];continue;}
+    if(quote){if(c===quote)quote="";else token+=c;continue;}
+    if(c==="'"||c==='"'){quote=c;continue;}
+    token+=c;
+  }
+  return {start,end,token};
+}
+function commandChoices(prefix,history,t){
+  const matches=new Map(),query=prefix.toLowerCase();
+  function add(text,saved=false){
+    if(!text||/[\p{Cc}\u2028\u2029]/u.test(text)||!text.toLowerCase().startsWith(query))return;
+    if(matches.size<25&&!matches.has(text))matches.set(text,{text,saved});
+  }
+  for(const text of history)add(text);
+  for(const command of app.state.commands||[])add(command.text,true);
+  for(const text of commonCommands)add(text);
+  // Complete just the last argument, including partially quoted names. Only
+  // the current listing is used. Tab never starts a remote command or request.
+  if(matches.size<25&&t?.stage==="connected"&&t.dir&&t.listed&&!t.listing){
+    const {start,token}=commandArgument(prefix);
+    const base=token.slice(0,token.lastIndexOf("/")+1),name=token.slice(base.length);
+    if((start||base)&&(!base||base==="./"||base===joinPath(t.dir,""))){
+      for(const file of t.listed){
+        if(matches.size===25)break;
+        if(!file.name.startsWith(name)||/[\/\p{Cc}\u2028\u2029]|\{\{/u.test(file.name)||file.name==="."||file.name==="..")continue;
+        if(file.name.startsWith(".")&&!name.startsWith(".")&&!t.browser?.hidden)continue;
+        const path=(base||(file.name.startsWith("-")?"./":""))+file.name+(file.directory?"/":"");
+        const text=prefix.slice(0,start)+quoteShellPath(path);
+        if(!matches.has(text))matches.set(text,{text,saved:false});
+      }
+    }
+  }
+  return [...matches.values()];
+}
+function bindCommandInput(input,submit){
+  const popup=el("div","commandChoices");
+  popup.id="commandChoices";popup.hidden=true;popup.setAttribute("role","listbox");document.body.append(popup);
+  input.setAttribute("aria-controls",popup.id);input.setAttribute("aria-autocomplete","list");
+  let task,index=0,composing=false;
+  function reset(){
+    task=null;popup.hidden=true;popup.replaceChildren();input.removeAttribute("aria-activedescendant");
+  }
+  function selectChoice(i){
+    const items=popup.children;
+    index=(i+items.length)%items.length;
+    for(const item of items)item.setAttribute("aria-selected",item===items[index]);
+    input.setAttribute("aria-activedescendant",items[index].id);
+    items[index].scrollIntoView({block:"nearest"});
+  }
+  function showChoices(state,history){
+    const {text,caret,tab}=state;
+    const {end}=commandArgument(text,caret);
+    const choices=commandChoices(text.slice(0,end),history,tab);
+    if(!choices.length){
+      reset();notify(tr("没有匹配的命令或路径。","No matching commands or paths.","沒有符合的命令或路徑。"));return;
+    }
+    function accept(choice){
+      if(task!==state||!state.valid())return reset();
+      reset();
+      input.setRangeText(choice.text,0,end,"end");
+      commandBuffer.loaded=choice.saved&&input.value===choice.text?choice.text:null;
+    }
+    if(choices.length===1)return accept(choices[0]);
+    choices.forEach((choice,i)=>{
+      const item=hint(btn(choice.text,()=>accept(choice),"plain"),choice.text);
+      item.id="commandChoice"+i;item.tabIndex=-1;item.setAttribute("role","option");
+      item.onmousedown=e=>e.preventDefault();
+      popup.append(item);
+    });
+    const rect=input.getBoundingClientRect();
+    popup.setAttribute("aria-label",tr("命令和路径补全","Command and path suggestions","命令和路徑補全"));
+    popup.hidden=false;
+    popup.style.right=Math.max(4,innerWidth-rect.right)+"px";
+    const above=rect.top>innerHeight-rect.bottom;
+    popup.style.maxHeight=Math.max(48,Math.min(280,(above?rect.top:innerHeight-rect.bottom)-8))+"px";
+    popup.style.top=(above?rect.top-popup.offsetHeight-2:rect.bottom+2)+"px";
+    selectChoice(0);
+  }
+  function recall(state){
+    if(!state.items?.length)return reset();
+    state.position=Math.min(state.position,state.items.length-1);
+    if(state.position<0){
+      input.value=state.text;input.setSelectionRange(state.caret,state.caret);commandBuffer.loaded=state.loaded;reset();
+    }else{
+      input.value=state.items[state.position];input.setSelectionRange(input.value.length,input.value.length);
+      commandBuffer.loaded=null;
+    }
+  }
+  async function lookup(complete){
+    reset();
+    const {list,valid}=historyContext(),tab=currentTab(),text=input.value,caret=input.selectionStart;
+    const state=task={complete,tab,text,caret,position:0,loaded:commandBuffer.loaded,
+      valid:()=>valid()&&currentTab()===tab&&input===document.activeElement&&input.value===text&&
+        input.selectionStart===caret&&input.selectionEnd===caret&&!composing};
+    const result=await list(false).catch(()=>null);
+    if(task!==state)return;
+    if(!state.valid())return reset();
+    state.items=result?.enabled?result.items:commandBuffer.history;
+    if(complete)showChoices(state,state.items);
+    else recall(state);
+  }
+  commandBuffer.resetKeys=reset;
+  input.oncompositionstart=()=>{composing=true;reset();};
+  input.oncompositionend=()=>{composing=false;reset();};
+  input.oninput=input.onblur=reset;
+  input.onpointerdown=()=>{if(task?.complete||!task?.items)reset();};
+  input.onkeydown=guard(e=>{
+    if(composing||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+    const key=e.key,plain=!e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey;
+    if(!popup.hidden){
+      if(plain&&["Tab","Enter","ArrowDown","ArrowUp","Escape"].includes(key)){
+        e.preventDefault();
+        if(key==="Escape")reset();
+        else if(key==="Tab"||key==="Enter")popup.children[index].click();
+        else selectChoice(index+(key==="ArrowDown"?1:-1));
+        return;
+      }
+      reset();
+    }
+    if(key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();reset();submit.click();return;}
+    if(key==="Escape"){reset();currentTab()?.term.focus();return;}
+    if(!plain||input.selectionStart!==input.selectionEnd||/[\r\n]/.test(input.value))return;
+    if(key==="Tab"){e.preventDefault();return lookup(true);}
+    if(key!=="ArrowUp"&&key!=="ArrowDown")return;
+    if(!task||task.complete||task.tab!==currentTab()){
+      if(key==="ArrowUp"){e.preventDefault();return lookup(false);}
+      return;
+    }
+    e.preventDefault();
+    task.position+=key==="ArrowUp"?1:-1;
+    if(task.items)recall(task);
+    else if(task.position<0)reset();
+  });
 }
 function configureCommands(){
   function configureBar(id,left){
@@ -24,10 +170,7 @@ function configureCommands(){
       finally{submit.disabled=false;}
     });
     $(id).append(el("span","","发送到"),scope,submit);
-    if(!left)$("manualCommand").onkeydown=e=>{
-      if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit.click();}
-      if(e.key==="Escape")currentTab()?.term.focus();
-    };
+    if(!left)bindCommandInput($("manualCommand"),submit);
   }
   configureBar("sendSaved",true);configureBar("sendManual",false);
   const enter=check("回车",true);
@@ -47,7 +190,7 @@ function configureCommands(){
     ["plus","另存为快捷命令",()=>editCommand({text:$("manualCommand").value,appendReturn:commandBuffer.append})],
     ["command",(commandBuffer.append?"✓ ":"")+"发送时追加回车",()=>$("cmdReturn").click()],
     ["grid","对比上次群发回显",()=>showComparison(commandBuffer.last)],null,
-    ["trash","清空编辑器",()=>{$("manualCommand").value="";commandBuffer.loaded=null;focusCommand();}],
+    ["trash","清空编辑器",()=>{commandBuffer.resetKeys();$("manualCommand").value="";commandBuffer.loaded=null;focusCommand();}],
     ["settings","工作区命令历史",configureCommandHistory],
     ["trash","清空命令历史",clearCommandHistory]
   ]));
@@ -57,7 +200,7 @@ async function loadCommand(c){
   const input=$("manualCommand");
   if(input.value&&input.value!==c.text&&!await ask("载入命令","用这条命令替换当前编辑内容？","载入"))return;
   if(c.appendReturn!=null)$("cmdReturn").checked=commandBuffer.append=c.appendReturn;
-  input.value=c.text;commandBuffer.loaded=c.id?input.value:null;focusCommand();
+  commandBuffer.resetKeys();input.value=c.text;commandBuffer.loaded=c.id?input.value:null;focusCommand();
 }
 function historyContext(){
   const workspaceId=app.state.id,epoch=commandBuffer.epoch;
@@ -78,7 +221,7 @@ async function configureCommandHistory(){
   const result=await modal("工作区命令历史",message.map(s=>paragraph(uiText(s),"")),enabled?"停止保存":"开启保存",
     ()=>valid()?api("commandHistory.toggle",{workspaceId,version,enabled:!enabled,confirmed:true}):null,{safe:true,valid});
   if(!result||!valid())return;
-  commandBuffer.history=[];commandBuffer.epoch++;
+  commandBuffer.resetKeys();commandBuffer.history=[];commandBuffer.epoch++;
   notify(uiText(result.enabled?"已开启工作区命令历史。":"已停止保存工作区命令历史。"));
 }
 async function clearCommandHistory(){
@@ -89,7 +232,7 @@ async function clearCommandHistory(){
       "清空",()=>valid()?api("commandHistory.clear",{workspaceId,version:state.version,confirmed:true}):null,{danger:true,safe:true,valid});
     if(!result||!valid())return;
   }
-  commandBuffer.history=[];commandBuffer.epoch++;
+  commandBuffer.resetKeys();commandBuffer.history=[];commandBuffer.epoch++;
   notify(uiText(state?.configured?"已清空工作区命令历史。":"已清空本窗口的命令历史。"));
 }
 async function commandHistory(){
@@ -130,6 +273,7 @@ async function deliverCommand(raw,append,all,manual=false){
   // Check consent before sending. A concurrent clear, stop or lock invalidates the returned version.
   const pending=context?.list().catch(()=>null);
   if(!all){
+    noteShellInput(t,text);
     await api("session.input",{sessionId:t.id,data:base64(text)});
     t.term.focus();
   }else if(!await sendToMany(command,text))return;
@@ -167,6 +311,7 @@ async function sendToMany(command,text){
   if(!chosen)return false;
   const workspace=app.state.id;
   if(chosen.compare)status("正在采集本次群发回显…");
+  for(const target of chosen.items)if(target.here)noteShellInput(app.tabs.get(target.id),text);
   const result=await api("app.broadcast",{sessionIds:chosen.items.map(t=>t.id),data:base64(text),compare:chosen.compare});
   if(workspace!==app.state.id)return false;
   const name=id=>chosen.items.find(t=>t.id===id)?.name||"已关闭";

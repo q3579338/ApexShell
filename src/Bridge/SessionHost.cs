@@ -207,7 +207,10 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
             });
         }
         _ = ReadAsync(tab);
-        return new { sessionId = id };
+        var identity = JsonSerializer.SerializeToUtf8Bytes(new { Host = server.Host.ToLowerInvariant(), server.Port, server.Username, server.Route });
+        var batchKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(identity));
+        var entry = jump?.Host ?? (server.Route is { Kind: not RouteKind.Direct } route ? route.Host : server.Host);
+        return new { sessionId = id, batchKey, entry, target = new { server.Id, server.Name, server.Host, server.Port, server.Username, server.EnableExecChannel } };
     }
 
     private async Task ReadAsync(Tab tab)
@@ -232,6 +235,7 @@ internal sealed partial class SessionHost(WorkspaceHost workspace, Action<object
         finally
         {
             lock (gate) sessions.Remove(tab.Id);
+            ReleaseTransferQueue(tab);
             tab.Finished.TrySetResult();
         }
     }

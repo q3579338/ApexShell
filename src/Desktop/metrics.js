@@ -48,7 +48,7 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
     const m=state(t),start=performance.now();
     m.reading=true;m.retryAfter=Date.now()+4500;inFlight++;
     try{
-      const s=await api("session.monitor",{sessionId:t.id});
+      const s=await api("session.monitor",{sessionId:t.id,stamp:t.stamp});
       if(!enabled(t))return;
       record(t,s,performance.now()-start);m.error=null;
     }catch(e){
@@ -234,7 +234,7 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
           el("td","",btn("详情",()=>navigate(t),"plain"),btn("转到",()=>jump(t),"plain")));
         sessionRows.set(t,row);
       }
-      row.cells[0].firstElementChild.firstElementChild.textContent=r.i+1+" · "+r.name;
+      row.cells[0].firstElementChild.firstElementChild.textContent=(app.aux?uiText("窗口")+" "+t.windowId:r.i+1)+" · "+r.name;
       const values=[percent(r.cpu),percent(r.memory),percent(r.swap),percent(r.disk),speed(r.down),speed(r.up),r.status];
       values.forEach((value,i)=>{
         const td=row.cells[i+1];
@@ -288,20 +288,24 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
     if(t)tabs.append(btn("会话总览",()=>navigate(null),"plain","grid"),
       btn("系统概览",()=>navigate(t),"plain"+(processes?"":" active")),
       btn("进程明细",()=>navigate(t,true),"plain"+(processes?" active":"")));
-    else tabs.append(el("b","","本窗口已连接的 SSH 会话"));
+    else tabs.append(el("b","",app.aux?uiText("全部窗口的在线会话"):"本窗口已连接的 SSH 会话"));
     const go=btn("转到终端",()=>jump(t),"plain","terminal");
     tabs.append(el("span","fill"));
     const probe=btn(uiText("SSH 测速"),async()=>{
       if(!enabled(t)||t.testingSpeed)return;
       t.testingSpeed=true;t.monitorNote=uiText("正在接收 1 MiB 测试数据…");p.render();
       try{
-        const r=await api("session.speed",{sessionId:t.id});
+        const r=await api("session.speed",{sessionId:t.id,stamp:t.stamp});
         t.monitorNote="SSH · 1 MiB · "+speed(r.bytes/r.seconds)+" · "+r.seconds.toFixed(3)+" s";
       }catch(e){t.monitorNote=e.message;}
       finally{t.testingSpeed=false;if(panel===p)p.render();}
     },"plain");
     probe.title=uiText("从当前会话接收 1 MiB 测试数据，不写入文件");
     if(t)tabs.append(probe,go);
+    if(!app.aux)tabs.append(btn(uiText("独立窗口"),async()=>{
+      await api("app.monitorWindow",{kind:!t?"dashboard":processes?"processes":"monitor",sessionId:t?.id});
+      if(panel===p)p.finish(null);
+    },"plain","external"));
     tabs.append(p.auto.parentElement,p.refresh);
     const page=t&&!processes?overview(t):listing(t,focus);
     p.root.replaceChildren(tabs,summary,issue,page.box);
@@ -340,14 +344,17 @@ const {drawMonitor,pollMonitor,syncMonitorTabs,showMonitor,showDashboard}=(()=>{
         paragraph(uiText("将发送 SIGTERM，可能中断正在运行的服务。"))],
         uiText("结束进程"),()=>true,{danger:true,safe:true});
       if(confirmed&&enabled(target)){
-        await api("session.stopProcess",{sessionId:target.id,pid:r.id,name:r.name,startTime:r.startTime,confirmed:true});
+        await api("session.stopProcess",{sessionId:target.id,stamp:target.stamp,pid:r.id,name:r.name,startTime:r.startTime,confirmed:true});
         state(target).retryAfter=0;
         target.monitorNote=uiText("已发送终止请求，请刷新确认进程状态。");
       }
       if(live(target))return openPanel(target,true);
       return;
     }
-    if(live(result))activate(result.id);
+    if(live(result)){
+      if(app.aux)await api("app.focusSession",{sessionId:result.id,stamp:result.stamp});
+      else activate(result.id);
+    }
   }
   function showMonitor(t=currentTab(),processes=false){
     if(!t){notify("请选择已连接的 SSH 会话。");return;}

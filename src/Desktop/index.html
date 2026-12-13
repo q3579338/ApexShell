@@ -21,6 +21,8 @@
 <script defer src="workspace.js"></script>
 <script defer src="sessions.js"></script>
 <script defer src="files.js"></script>
+<script defer src="pathsync.js"></script>
+<script defer src="batch.js"></script>
 <script defer src="network.js"></script>
 <script defer src="nodes.js"></script>
 <script defer src="highlight.js"></script>
@@ -37,6 +39,7 @@
 <script defer src="layout.js"></script>
 <script defer src="search.js"></script>
 <script defer src="language.js"></script>
+<script defer src="desktop-tools.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -51,6 +54,7 @@
   <aside id="left">
     <header><button id="space" class="plain" title="切换工作区"></button><button aria-label="工作区菜单" id="menu" class="icon" data-icon="more"></button></header>
     <div class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="搜索连接或分组" aria-label="搜索连接或分组"><kbd>Ctrl K</kbd></div>
+    <select id="protocolFilter" aria-label="连接类型"><option value="">全部类型</option><option value="ssh">SSH</option><option value="rdp">RDP</option></select>
     <div class="bar section"><b>连接管理器</b><span class="fill"></span>
       <button class="icon" id="nodes" data-icon="network" title="VLESS 节点管理"></button>
       <button class="icon" id="addGroup" data-icon="folderPlus" title="新建分组"></button>
@@ -115,13 +119,13 @@
           <div id="shortcuts"></div><div class="bar sendBar" id="sendSaved"></div></div>
           <div class="commandEdit">
             <div class="bar tools"><b>命令编辑器</b><span class="fill"></span><button class="plain" id="cmdHistory">历史</button><button class="plain" id="cmdTools">选项</button></div>
-            <textarea id="manualCommand" aria-label="手动输入命令" placeholder="Ctrl + Enter 发送" spellcheck="false"></textarea>
+            <textarea id="manualCommand" aria-label="手动输入命令" placeholder="Tab 补全 · ↑ ↓ 历史 · Ctrl + Enter 发送" spellcheck="false"></textarea>
             <div class="bar sendBar" id="sendManual"></div>
           </div>
         </div>
       </section>
     </section>
-    <footer><span id="status" role="status"></span><span class="fill"></span><button id="stopOpening" hidden>停止排队</button><button id="cancelTransfer" hidden>取消传输</button><span id="sessionCount"></span></footer>
+    <footer><span id="status" role="status"></span><span class="fill"></span><button id="stopOpening" hidden>停止排队</button><button id="batchProgress" hidden></button><button id="cancelTransfer" hidden>取消传输</button><span id="sessionCount"></span></footer>
   </section>
 </main>
 <div id="context" hidden></div>

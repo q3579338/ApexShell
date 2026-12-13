@@ -97,7 +97,7 @@ def app_inputs():
     version = manifest["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version), "Invalid version")
     require({"main.cjs", "bridge.cjs", "preload.cjs", "index.html", "icon.png", "app.js", "interface.js",
-             "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css",
+             "batch.js", "desktop-tools.js", "native-tools.cjs", "pathsync.js", "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css",
              "commands.js", "columns.js", "tabs.js", "filetools.js", "filetools.css", "ping.js", "ping.css",
              "workbench.css", "metrics.js", "metrics.css", "language.js", "language.css", "layout.js", "search.js",
              "tray.cjs", "highlight.js", "appearance.cjs", "appearance.js", "options.js", "imports.js", "imports.css", "zmodem.js", "vendor/addon-search.js",

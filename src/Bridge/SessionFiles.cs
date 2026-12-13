@@ -6,7 +6,7 @@ namespace ApexShell.Bridge;
 
 internal sealed partial class SessionHost
 {
-    private const int FileConcurrency = 3;
+    private const int FileConcurrency = 4;
     private readonly SemaphoreSlim fileSlots = new(FileConcurrency, FileConcurrency);
     private readonly Dictionary<string, CancellationTokenSource> operations = new(StringComparer.Ordinal);
     private sealed record UploadResult(string SessionId, bool Ok, bool Cancelled, string? Error, bool Skipped = false);
@@ -30,6 +30,7 @@ internal sealed partial class SessionHost
             lock (gate)
             {
                 if (!operations.TryGetValue(id, out var operation)) return new { cancelled = false };
+                if (!TransferFlag(args, "keepPartial")) discardOnCancel.Add(id);
                 _ = operation.CancelAsync();
                 return new { cancelled = true };
             }
@@ -57,66 +58,78 @@ internal sealed partial class SessionHost
             }
             if (method is "sftp.create" or "sftp.rename" or "sftp.remove" or "sftp.chmod" or "sftp.openText" or "sftp.saveText")
                 return await FileActionAsync(method, args, cancel.Token);
-            if (method is "sftp.downloadMany" or "sftp.uploadFolder" ||
-                method is "sftp.upload" or "sftp.download" && args.TryGetProperty("progress", out var progress) && progress.GetBoolean())
+            if (method is "sftp.upload" or "sftp.download" or "sftp.downloadMany" or "sftp.uploadFolder" or
+                "sftp.queue" or "sftp.continue" or "sftp.discard")
                 return await PlannedTransferAsync(method, args, operationId, cancel.Token);
-            if (method is not ("sftp.upload" or "sftp.download" or "sftp.batchUpload"))
-                throw new ArgumentException("不支持该文件操作。");
+            if (method != "sftp.batchUpload") throw new ArgumentException("不支持该文件操作。");
 
-            bool upload = method != "sftp.download";
-            bool replace = args.TryGetProperty("replace", out var flag) && flag.GetBoolean();
+            bool replace = TransferFlag(args, "replace");
             var local = args.GetProperty("localPath").GetString();
-            var remote = args.GetProperty("remotePath").GetString();
+            var remote = RemotePath(args.GetProperty("remotePath"));
             if (string.IsNullOrWhiteSpace(local) || !Path.IsPathFullyQualified(local) || string.IsNullOrEmpty(Path.GetFileName(local)))
                 throw new ArgumentException("请选择本机文件的完整路径。");
-            if (string.IsNullOrEmpty(remote) || !remote.StartsWith('/') || remote.Contains('\0') ||
-                remote[(remote.LastIndexOf('/') + 1)..] is "" or "." or "..")
-                throw new ArgumentException("请填写包含文件名的远端绝对路径。");
-            if (upload && !File.Exists(local)) throw new IOException("找不到要上传的本机文件。");
-            if (!upload && !replace && Path.Exists(local)) throw new IOException("本机已存在同名文件。");
+            if (!File.Exists(local)) throw new IOException("找不到要上传的本机文件。");
 
-            async Task<object> Transfer(RemoteFiles files, CancellationToken ct)
-            {
-                if (upload)
-                    await files.UploadAsync(local, remote, replace, ct);
-                else
-                    await files.DownloadAsync(remote, local, replace, ct);
-                return Ok;
-            }
-
-            if (method != "sftp.batchUpload")
-                return await WithFilesAsync(Find(Identifier(args.GetProperty("sessionId"))), Transfer, cancel.Token);
-
-            var ids = args.GetProperty("sessionIds").EnumerateArray().Select(Identifier).Distinct(StringComparer.Ordinal).ToArray();
-            if (ids.Length == 0) throw new ArgumentException("请至少选择一个已连接的 SSH 标签。");
             // Bind queued transfers to the current connections. A reopened tab may point to a different server.
-            var targets = ids.Select(id => Find(id) is { Terminal: not null } tab ? tab : null).ToArray();
-            var results = new UploadResult[ids.Length];
+            var unique = new HashSet<(string, int, string, RouteSettings?)>();
+            var targets = args.GetProperty("sessionIds").EnumerateArray().Select(Identifier).Distinct(StringComparer.Ordinal)
+                .Select(id => (Id: id, Tab: Find(id) is { Terminal: not null } tab ? tab : null))
+                .Where(x => x.Tab?.Server is not { } server ||
+                    unique.Add((server.Host.ToLowerInvariant(), server.Port, server.Username, server.Route))).ToArray();
+            if (targets.Length == 0) throw new ArgumentException("请至少选择一个已连接的 SSH 标签。");
+            var source = new FileInfo(local);
+            long length = source.Length, modified = source.LastWriteTimeUtc.Ticks;
+            bool report = TransferFlag(args, "progress");
+            var results = new UploadResult[targets.Length];
             int completed = 0, uploaded = 0, skipped = 0;
             // Keep one result per target, including work not yet started when the user cancelled.
-            await Parallel.ForEachAsync(Enumerable.Range(0, ids.Length),
+            await Parallel.ForEachAsync(Enumerable.Range(0, targets.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = FileConcurrency }, async (index, _) =>
                 {
-                    var id = ids[index];
+                    var (id, tab) = targets[index];
                     try
                     {
                         cancel.Token.ThrowIfCancellationRequested();
-                        await WithFilesAsync(targets[index], Transfer, cancel.Token);
+                        await WithFilesAsync(tab, async (files, ct) =>
+                        {
+                            if (TargetsReserved(tab!, true, [remote])) throw new FileActionException("已有任务使用这个目标路径。");
+                            var plans = await files.PlanAsync(true, local, remote, ct);
+                            if (plans is not [{ Directory: false } plan] || plan.Size != length || plan.Modified != modified)
+                                throw new FileActionException("源文件已改变，请取消任务后重新添加。");
+                            if (plan.Replace && !replace) throw new RemoteFileExistsException();
+                            try
+                            {
+                                await files.TransferAsync(plan, report ? new TransferProgress(bytes => emit(new
+                                {
+                                    @event = "sftp.progress", operationId, sessionId = id, bytes, totalBytes = length
+                                })) : null, ct);
+                            }
+                            catch
+                            {
+                                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                                try { await files.DiscardPartialAsync(plan, cleanup.Token); }
+                                catch { /* Keep the original failure if the transport is gone. */ }
+                                throw;
+                            }
+                            return Ok;
+                        }, cancel.Token);
                         results[index] = new(id, true, false, null);
                     }
                     catch (RemoteFileExistsException) { results[index] = new(id, false, false, "已跳过同名文件。", true); }
-                    catch (OperationCanceledException) { results[index] = new(id, false, true, "已取消。"); }
+                    catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+                    { results[index] = new(id, false, true, "已取消。"); }
+                    catch (OperationCanceledException) { results[index] = new(id, false, false, "会话已断开。"); }
                     catch (Exception error) { results[index] = new(id, false, false, error.Message); }
                     lock (results)
                     {
                         if (results[index].Ok) uploaded++;
                         if (results[index].Skipped) skipped++;
-                        emit(new { @event = "sftp.progress", operationId, completed = ++completed, total = ids.Length, uploaded, skipped });
+                        emit(new { @event = "sftp.progress", operationId, completed = ++completed, total = targets.Length, uploaded, skipped });
                     }
                 });
             return new { results };
         }
-        finally { lock (gate) operations.Remove(operationId); }
+        finally { lock (gate) { operations.Remove(operationId); discardOnCancel.Remove(operationId); } }
     }
 
     private async Task<object> WithFilesAsync(Tab? tab, Func<RemoteFiles, CancellationToken, Task<object>> action,
@@ -151,7 +164,8 @@ internal sealed partial class SessionHost
                     SshOperationTimeoutException or TimeoutException => "SFTP 操作超时，请检查目标文件后重试。",
                     System.Text.EncoderFallbackException => "当前编码无法保存部分字符，未写入远端文件。",
                     System.Text.DecoderFallbackException => "无法安全解码该文件，请下载后编辑。",
-                    IOException when SafeFileError(error.Message) => error.Message,
+                    IOException when SafeFileError(error.Message) || error.Message is
+                        "续传数据校验失败，请取消并重新添加任务。" or "临时文件过长，请取消并重新添加任务。" => error.Message,
                     _ => "SFTP 操作失败，请检查连接、路径和文件权限。"
                 });
             }

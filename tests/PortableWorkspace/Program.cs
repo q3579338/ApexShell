@@ -40,8 +40,17 @@ internal static class Program
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
     private static string Snapshot(string path) => string.Join("|", Directory.EnumerateFiles(path).Order().Select(Hash));
 
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is ["/args-from:stdin"])
+        {
+            // Synthetic client for the IPC fixture. No network and no actual RDP binary.
+            var input = Console.In.ReadToEnd();
+            Console.WriteLine(new string('x', 100000));
+            Console.Error.WriteLine(new string('x', 100000));
+            Environment.ExitCode = input == "/v:[2001:db8::1]:3390\n/u:demo\n/cert:deny\n/size:1440x900\n/p:fixture only\n" ? 0 : 1;
+            return;
+        }
         var root = Directory.CreateTempSubdirectory("apex-portable-check-").FullName;
         try
         {
@@ -50,6 +59,8 @@ internal static class Program
             Imports.Run(root, pem);
             CommandImportChecks.Run();
             CommandHistoryChecks.Run();
+            ProfileParity.Run();
+            DesktopToolsChecks.Run();
             ImportPreferencesChecks.Run();
             FinalShellKeyChecks.Run(root);
             Paths(root);
@@ -133,7 +144,7 @@ internal static class Program
         state = Call(host, "group.delete", new { id = parent, includeChildren = true });
         Check(state.GetProperty("trash").GetArrayLength() == 2 && host.Workspace.Servers.Count == 1, "subtree and separate older deletion");
         Reject<ArgumentException>(() => Call(host, "node.delete", new { id = node }), "deleted connections still own node");
-        state = Call(host, "node.save", new { id = node, details = new { host = "127.0.0.1", port = 32001,
+        state = Call(host, "node.save", new { id = node, confirmedUsage = 2, details = new { host = "127.0.0.1", port = 32001,
             options = new { type = "ws", security = "tls", path = "/fixture" } } });
         var newNode = Id(state.GetProperty("nodes")[0]);
         Check(newNode != node && host.Workspace.VlessUsage(host.Workspace.VlessNodes.Single()) == 2, "node edit updates deleted associations");

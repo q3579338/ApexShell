@@ -2,8 +2,38 @@
 
 // The two translations are English and Traditional Chinese. Shared captions follow
 // the Windows catalogs. Only UI controls listed below use this dictionary.
-const {uiText,syncLanguage}=(()=>{
+const {uiText,syncLanguage,tr}=(()=>{
   const messages=new Map([
+    ["续传",["Resume","續傳"]],
+    ["待续传",["Ready to resume","待續傳"]],
+    ["全部类型",["All types","全部類型"]],
+    ["连接类型",["Connection type","連線類型"]],
+    ["会话已断开或已重新连接。",["The session was disconnected or replaced.","連線已中斷或重新建立。"]],
+    ["独立窗口",["Open in new window","獨立視窗"]],
+    ["全部窗口的在线会话",["Active sessions in all windows","所有視窗的線上連線"]],
+    ["窗口",["Window","視窗"]],
+    ["本机设置",["This computer","本機設定"]],
+    ["打开下载目录",["Open download folder","開啟下載目錄"]],
+    ["当前连接路由",["Trace current route","目前連線路由"]],
+    ["启用终端复制和粘贴快捷键",["Enable terminal copy and paste shortcuts","啟用終端機複製及貼上快速鍵"]],
+    ["连接成功后切换到新标签页",["Switch to the new tab once connected","連線成功後切換至新分頁"]],
+    ["连接已断开，重连后可在传输队列中续传。",["Disconnected. Reconnect to resume from Transfers.","連線已中斷，重新連線後可在傳輸佇列續傳。"]],
+    ["有未完成的传输，请在传输队列中核对后续传。",["Review unfinished transfers in the queue before resuming.","請在傳輸佇列中核對尚未完成的項目後續傳。"]],
+    ["部分传输记录无法读取。",["Some transfer records could not be read.","部分傳輸記錄無法讀取。"]],
+    ["核对续传路径",["Check paths before resuming","核對續傳路徑"]],
+    ["将校验临时数据，跳过已完成的项目。",["Partial files will be checked. Completed items will be skipped.","將檢查暫存資料並略過已完成的項目。"]],
+    ["覆盖同名文件前请核对目标路径。",["Check the destination before replacing existing files.","覆蓋同名檔案前請核對目的路徑。"]],
+    ["确认覆盖本机文件",["Replace local file?","確認覆蓋本機檔案"]],
+    ["覆盖",["Replace","覆蓋"]],
+    ["正在取消…",["Cancelling…","正在取消…"]],
+    ["未能清理临时文件，请重试取消。",["Could not remove temporary files. Try cancelling again.","無法清理暫存檔案，請再次取消。"]],
+    ["续传数据校验失败，请取消并重新添加任务。",["Partial data does not match. Cancel and add the transfer again.","續傳資料核對失敗，請取消並重新加入工作。"]],
+    ["临时文件过长，请取消并重新添加任务。",["The partial file is too long. Cancel and add the transfer again.","暫存檔案過長，請取消並重新加入工作。"]],
+    ["传输记录无效或已由其他标签接管。",["Invalid transfer or already opened in another tab.","傳輸記錄無效或已由其他分頁接管。"]],
+    ["无法保存传输记录，请检查工作区。",["Could not save transfer records. Check the workspace.","無法儲存傳輸記錄，請檢查工作區。"]],
+    ["Tab 补全 · ↑ ↓ 历史 · Ctrl + Enter 发送",["Tab to complete · ↑ ↓ history · Ctrl + Enter to send","Tab 補全 · ↑ ↓ 歷程 · Ctrl + Enter 傳送"]],
+    ["确认刚在这个会话中执行了 rz 后，再选择要发送的本机文件，可多选。",["Only choose files if you just ran rz here. Multiple files are supported.","僅在此連線剛執行 rz 時選擇本機檔案，可多選。"]],
+    ["未找到 FreeRDP 3。可双击连接，使用默认的远程桌面客户端。",["FreeRDP 3 not found. Double-click to use the default client.","找不到 FreeRDP 3。按兩下連線可使用預設的遠端桌面用戶端。"]],
     ["工作区命令历史",["Workspace command history","工作區命令歷程"]],
     ["开启保存",["Enable history","開啟儲存"]],
     ["停止保存",["Stop saving","停止儲存"]],
@@ -763,7 +793,7 @@ const {uiText,syncLanguage}=(()=>{
     "#menu","#search","#left .section>b","#nodes","#addGroup","#addServer","#tree",
     "#import","#export","#key","#sideSize","#sideToggle","#newTab","#batch","#dashboard","#options","#info",
     "#newServer","#importBackup",".connections thead :is(th,button,.columnGrip)",
-    "#split","#dock>.dockbar>button","#files>.tools>button","#path","#fileFilter","#fileTree",
+    "#protocolFilter","#protocolFilter option","#split","#dock>.dockbar>button","#files>.tools>button","#path","#fileFilter","#fileTree",
     "#files .browser thead button","#fileAll","#fileProgress","#cancelTransfer","#dismiss",
     "#commands .tools>:is(b,button,select)","#manualCommand",".sendBar>:is(span,label,select,button)",
     ".sendBar>select>option[value=current]",".sendBar>select>option[value=all]"
@@ -915,5 +945,5 @@ const {uiText,syncLanguage}=(()=>{
     },{childList:true,subtree:true});
   }
   window.addEventListener("languagechange",()=>{if(prefs().uiLanguage==="system")syncLanguage();});
-  return {uiText,syncLanguage};
+  return {uiText,syncLanguage,tr:(cn,en,tw)=>language==="en"?en:language==="zh-TW"?tw:cn};
 })();

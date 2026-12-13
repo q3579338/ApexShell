@@ -122,7 +122,7 @@ def run(command):
             assert servers[0]["forwards"][0]["port"] == 42001
             details = call("node.details", id=node["id"])
             assert details["options"]["type"] == "tcp"
-            state = call("node.save", id=node["id"], name="共享节点",
+            state = call("node.save", id=node["id"], confirmedUsage=node["usage"], name="共享节点",
                          details=dict(host="127.0.0.1", port=32001, userId="",
                                       options=dict(type="ws", security="tls", sni="example.invalid")))
             call("node.apply", id=state["nodes"][0]["id"], serverIds=[servers[n]["id"] for n in (1, 41)])

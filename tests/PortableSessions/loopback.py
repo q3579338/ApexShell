@@ -154,7 +154,7 @@ async def exercise(wire, root, password, client_key):
     try:
         await wire.rpc('workspace.create', name='Portable fixture')
         servers, keys, folders = [], [], []
-        for index in range(4):
+        for index in range(5):
             folder = root / f'remote-{index}'
             folder.mkdir()
             folders.append(folder)
@@ -198,22 +198,22 @@ async def exercise(wire, root, password, client_key):
         print('PASS fixed-size SSH speed test, synthetic process confirmation and changed sample rejection')
         print('PASS host decisions, cancellation, stored/one-time credentials, raw output, input, resize, monitor')
 
-        for index, tab in enumerate('bcd', start=1):
+        for index, tab in enumerate('bcde', start=1):
             await connect(tab, servers[index], keys[index])
         local = root / 'source.bin'
         local.write_bytes(secrets.token_bytes(64007))
         remote = '/回环 文件.bin'
-        result = await wire.rpc('sftp.batchUpload', sessionIds=['a', 'b', 'c', 'd', 'a', 'gone'],
+        result = await wire.rpc('sftp.batchUpload', sessionIds=['a', 'b', 'c', 'd', 'e', 'a', 'gone'],
                                 localPath=str(local), remotePath=remote, operationId='batch')
-        assert [r['ok'] for r in result['results']] == [True, True, True, True, False], result
-        progress = [await wire.take(event='sftp.progress', operationId='batch') for _ in range(5)]
-        assert [m['completed'] for m in progress] == [1, 2, 3, 4, 5]
-        assert progress[-1]['uploaded'] == 4 and progress[-1]['total'] == 5
+        assert [r['ok'] for r in result['results']] == [True, True, True, True, True, False], result
+        progress = [await wire.take(event='sftp.progress', operationId='batch') for _ in range(6)]
+        assert [m['completed'] for m in progress] == [1, 2, 3, 4, 5, 6]
+        assert progress[-1]['uploaded'] == 5 and progress[-1]['total'] == 6
         repeated = await wire.rpc('sftp.batchUpload', sessionIds=['a', 'b'], localPath=str(local),
                                   remotePath=remote, operationId='repeat')
         assert all(r['skipped'] and not r['ok'] for r in repeated['results'])
         assert (await wire.take(event='sftp.progress', operationId='repeat', completed=2))['skipped'] == 2
-        assert 1 <= peak <= 3 and all((f / remote[1:]).read_bytes() == local.read_bytes() for f in folders)
+        assert 1 <= peak <= 4 and all((f / remote[1:]).read_bytes() == local.read_bytes() for f in folders)
         listing = await wire.rpc('sftp.list', sessionId='a')
         assert listing['path'] == listing['home'] and listing['entries'][0]['path'] == remote
         target = root / 'download.bin'
@@ -229,20 +229,36 @@ async def exercise(wire, root, password, client_key):
         assert target.read_bytes() == local.read_bytes()
         print(f'PASS independent SFTP targets, peak {peak} concurrent writes, mixed results, overwrite guards')
 
-        # Keep the first three workers busy, then reuse the final tab ID for a new connection.
+        # Keep the first four workers busy, then reuse the final tab ID for a new connection.
         writing.clear()
         release.clear()
-        ticket = wire.send('sftp.batchUpload', sessionIds=list('abcd'), localPath=str(local),
+        ticket = wire.send('sftp.batchUpload', sessionIds=list('abcde'), localPath=str(local),
                            remotePath='/queued.bin', operationId='queued')
         await asyncio.wait_for(writing.wait(), 5)
-        await wire.rpc('session.close', sessionId='d')
-        await wire.take(sessionId='d', event='session.closed')
-        await connect('d', servers[3])
+        await wire.rpc('session.close', sessionId='e')
+        await wire.take(sessionId='e', event='session.closed')
+        await connect('e', servers[4])
         release.set()
         queued = await wire.reply(ticket)
-        assert [r['ok'] for r in queued['results']] == [True, True, True, False]
-        assert not (folders[3] / 'queued.bin').exists()
+        assert [r['ok'] for r in queued['results']] == [True, True, True, True, False]
+        assert not (folders[4] / 'queued.bin').exists()
         print('PASS queued upload cannot follow a closed and reused tab ID')
+
+        # A disconnect only fails that target. It must not cancel the remaining files for healthy sessions.
+        writing.clear()
+        release.clear()
+        ticket = wire.send('sftp.batchUpload', sessionIds=['a', 'e'], localPath=str(local),
+                           remotePath='/disconnect.bin', operationId='lost-one')
+        await asyncio.wait_for(writing.wait(), 5)
+        close = wire.send('session.close', sessionId='e')
+        await asyncio.sleep(.1)
+        release.set()
+        await wire.reply(close)
+        await wire.take(event='session.closed', sessionId='e')
+        part = (await wire.reply(ticket))['results']
+        assert part[0]['ok'] and not part[1]['ok'] and not any(r['cancelled'] for r in part), part
+        await connect('e', servers[4])
+        print('PASS single-target disconnect does not cancel the batch')
 
         slow = True
         writing.clear()
@@ -290,7 +306,7 @@ async def exercise(wire, root, password, client_key):
         await wire.rpc('session.close', sessionId='a')
         await wire.take(sessionId='a', event='session.closed')
         assert not any(m.get('event') == 'session.output' for m in wire.pending)
-        for tab in ['c', 'd', 'old', 'changed', 'replace', 'pinned', 'managed']:
+        for tab in ['c', 'd', 'e', 'old', 'changed', 'replace', 'pinned', 'managed']:
             await wire.rpc('session.close', sessionId=tab)
         assert not (await wire.rpc('workspace.lock'))['unlocked']
         print('PASS 12-block flow control, duplicate and stale acknowledgments, remote EOF and blocked-tab close')

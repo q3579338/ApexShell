@@ -1,26 +1,64 @@
 "use strict";
-// Keep browser state, selections and history on the live tab, never in localStorage.
+// Back/forward and selection stay on the tab. Only valid visits go to the
+// workspace, keyed to the saved connection and its current version.
 const fileUI={job:null};
+function fileHistoryKey(t){
+  return {workspaceId:app.state.id,serverId:t.server.id,expectedVersion:t.server.version};
+}
 function rememberFile(t,path,folder){
-  const view=fileView(t);
-  view.visits=[{path,folder},...view.visits.filter(x=>x.path!==path)].slice(0,60);
+  if(!usableDirectory(path)||t.stage!=="connected"||app.tabs.get(t.id)!==t||!app.state?.unlocked)return;
+  const view=fileView(t),visit={path,folder},key=fileHistoryKey(t);
+  view.visits=[visit,...view.visits.filter(x=>x.path!==path)].slice(0,60);
+  if(!key.serverId||!key.expectedVersion)return;
+  const request=api("history.files",{...key,visit});
+  view.visitWrite=request.catch(()=>{
+    visit.local=true;
+    if(!view.visitProblem&&activeFileTab(t))notify(tr("未能保存文件访问历史，本次记录暂留在当前标签。","Could not save file history. This visit is kept in this tab.","未能儲存檔案存取歷程，本次紀錄暫留在目前分頁。"));
+    view.visitProblem=true;
+  });
 }
 async function showFileHistory(t){
-  const view=fileView(t),search=field("","搜索文件名或路径","search"),rows=el("div","fileVisits");
+  if(!activeFileTab(t))return;
+  const view=fileView(t),key=fileHistoryKey(t);
+  const valid=()=>activeFileTab(t)&&app.state.id===key.workspaceId&&t.server.id===key.serverId&&t.server.version===key.expectedVersion;
+  await view.visitWrite;
+  if(!valid())return;
+  const result=key.serverId&&key.expectedVersion?await api("history.files",key).catch(()=>null):null;
+  if(!valid())return;
+  const local=view.visits.filter(item=>item.local);
+  const entries=result?[...local,...result.items.filter(item=>!local.some(x=>x.path===item.path))]:view.visits;
+  const search=field("","搜索文件名或路径","search"),rows=el("div","fileVisits");
   function draw(){
-    rows.replaceChildren();
-    for(const item of view.visits.filter(x=>x.path.toLowerCase().includes(search.value.toLowerCase()))){
+    rows.replaceChildren();search.choice=null;
+    for(const item of entries.filter(x=>usableDirectory(x.path)&&x.path.toLowerCase().includes(search.value.toLowerCase()))){
       rows.append(btn(item.path,()=>{search.choice=item;$("form").requestSubmit();},"plain",item.folder?"folder":"file"));
     }
-    if(!rows.childElementCount)rows.append(paragraph("没有匹配的历史记录。"));
+    if(!rows.childElementCount)rows.append(paragraph(uiText("没有匹配的历史记录。")));
   }
+  search.onkeydown=e=>{
+    if(e.isComposing||e.keyCode===229)return;
+    if(e.key==="Enter"){e.preventDefault();rows.querySelector("button")?.click();}
+    if(e.key==="ArrowDown"){e.preventDefault();rows.querySelector("button")?.focus();}
+  };
   search.oninput=draw;draw();
-  const answer=await modal("本次会话的访问历史",[search,rows],"关闭",mode=>mode==="alt"?"clear":search.choice,
-    {wide:true,only:true,alternative:"清空记录"});
-  if(answer==="clear"){view.visits=[];return;}
+  const title=result?tr("此连接的文件访问历史","File history for this connection","此連線的檔案存取歷程"):"本次会话的访问历史";
+  const warning=!result?paragraph(tr("工作区历史不可用，仅显示本标签的记录。","Workspace history unavailable. Showing only visits from this tab.","工作區歷程無法使用，僅顯示本分頁的紀錄。")):
+    local.length?paragraph(tr("部分访问记录仅保留在当前标签。","Some visits are only available in this tab.","部分存取紀錄只保留在目前分頁。")):null;
+  const answer=await modal(title,[warning,search,rows],"关闭",mode=>mode==="alt"?"clear":search.choice,
+    {wide:true,only:true,valid,alternative:!entries.length?null:result?"清空记录":tr("清空本标签记录","Clear this tab’s history","清空本分頁紀錄")});
+  if(!valid())return;
+  if(answer==="clear"){
+    if(result){
+      if(!await ask(title,tr("清空此连接保存的文件和目录访问记录？","Clear saved file and folder visits for this connection?","清空此連線儲存的檔案及目錄存取紀錄？"),uiText("清空记录"),true)||!valid())return;
+      await api("history.files",{...key,clear:true});
+      if(app.state.id!==key.workspaceId)return;
+      for(const tab of app.tabs.values())if(tab.server.id===key.serverId&&tab.browser)tab.browser.visits=[];
+    }else view.visits=[];
+    return;
+  }
   if(answer){
     const dir=answer.folder?answer.path:answer.path.slice(0,answer.path.lastIndexOf("/"))||"/";
-    if(await listFiles(t,dir)&&!answer.folder){
+    if(await browseDirectory(t,dir)&&!answer.folder&&valid()&&t.dir===dir&&!t.listing){
       const item=t.listed.find(x=>x.path===answer.path&&!x.directory&&!x.symbolicLink);
       if(!item)throw new Error("历史文件已移动或不可用。");
       await editRemote(t,item);
@@ -66,7 +104,7 @@ function drawFolders(t){
     toggle.disabled=loading;
     toggle.setAttribute("aria-label",(expanded?"折叠 ":"展开 ")+path);
     toggle.setAttribute("aria-expanded",expanded);
-    const name=hint(btn(label,()=>listFiles(t,path),"plain truncate","folder"),path);
+    const name=hint(btn(label,()=>browseDirectory(t,path),"plain truncate","folder"),path);
     const row=el("div","folderRow"+(active?" active":""),toggle,name);
     row.style.paddingLeft=Math.min(level*13,82)+"px";host.append(row);
     if(expanded&&level<128)for(const child of names){
@@ -88,6 +126,9 @@ function renderFileTools(t){
   $("fileTree").hidden=!view||!(view.tree??$("files").clientWidth>=680);
   $("fileFolders").setAttribute("aria-pressed",!$("fileTree").hidden);
   $("fileFollow").setAttribute("aria-pressed",!!view?.follow);
+  $("fileFollow").classList.toggle("twoWay",!!view?.shell?.twoWay);
+  const followTitle=view?.shell?.twoWay?tr("双向目录同步 · 点击停止跟随","Two-way folder sync · Click to stop following","雙向目錄同步 · 按一下停止跟隨"):uiText("跟随终端报告的目录");
+  $("fileFollow").title=followTitle;$("fileFollow").setAttribute("aria-label",followTitle);
   $("fileSearch").setAttribute("aria-pressed",!!view?.searching);
   $("path").hidden=!!view?.searching;
   $("fileFilter").hidden=!view?.searching;
@@ -104,40 +145,6 @@ function fileSearch(t,visible){
   renderFiles();
   if(visible){$("fileFilter").focus();$("fileFilter").select();}
   else $("entries").rows[0]?.focus();
-}
-function watchFileDirectory(t){
-  const view=fileView(t);
-  function receive(path){
-    if(!path.startsWith("/")||path.length>=8192||/\p{Cc}/u.test(path))return;
-    view.lastDirectory=absoluteDir(path);
-    if(!view.follow)return;
-    view.pending=view.lastDirectory===t.dir?null:view.lastDirectory;
-    clearTimeout(view.timer);
-    view.timer=setTimeout(()=>{
-      if(view.pending&&currentTab()===t&&t.stage==="connected"&&!$("modal").open&&!t.listing)renderFiles();
-    },120);
-  }
-  t.term.parser.registerOscHandler(7,value=>{
-    const match=/^file:\/\/([^/]*)(\/.*)$/u.exec(value);
-    if(match)try{receive(match[1]==="apexshell.local"?match[2]:decodeURIComponent(match[2]));}catch{}
-    return true;
-  });
-  t.term.parser.registerOscHandler(1337,value=>{
-    if(value.startsWith("CurrentDir="))receive(value.slice(11));
-    return true;
-  });
-}
-function toggleFileFollow(t){
-  const view=fileView(t);view.follow=!view.follow;
-  view.pending=view.follow&&view.lastDirectory!==t.dir?view.lastDirectory:null;
-  renderFiles();
-  notify(view.follow?"跟随终端已开启。需要 Shell 报告目录，可从更多菜单启用。":"文件面板已独立浏览。");
-}
-async function enableFolderReport(t){
-  if(!await ask("启用当前 Shell 的目录报告","请确认 "+t.server.name+" 正停在 Bash 或 Zsh 提示符，且没有待提交的输入。将发送一条命令，让当前 Shell 在显示提示符时报告目录，不修改配置文件。","发送命令"))return;
-  if(t!==currentTab()||t.stage!=="connected")return;
-  const command=String.raw` _apex_pwd() { printf '\033]7;file://apexshell.local%s\007' "$PWD"; }; if [ -n "$BASH_VERSION" ]; then case "$PROMPT_COMMAND" in *_apex_pwd*) ;; *) PROMPT_COMMAND="_apex_pwd; $PROMPT_COMMAND" ;; esac; elif [ -n "$ZSH_VERSION" ]; then autoload -Uz add-zsh-hook && add-zsh-hook precmd _apex_pwd; else echo 'Path sync requires Bash or Zsh'; fi`;
-  fileView(t).follow=true;renderFiles();await send(t,command+"\r");
 }
 async function remoteChange(t,items,operation,success){
   if(t.stage!=="connected"||app.tabs.get(t.id)!==t||t.changing)throw new Error("当前会话已关闭或正在处理文件。");
@@ -227,7 +234,6 @@ async function editRemote(t,item){
   const editor=Object.assign(el("textarea","remoteText"),{value:doc.text,spellcheck:false,wrap:"off"});
   editor.setAttribute("aria-label","远程文件内容");
   const code=remoteCode(editor,path);
-  const tr=(cn,en,tw)=>document.documentElement.lang==="en"?en:document.documentElement.lang==="zh-TW"?tw:cn;
   const foldText=tr("折叠 / 展开","Fold / unfold","摺疊 / 展開");
   const previewText=tr("折叠预览 · 单击行返回编辑","Folded preview · Click a line to edit","摺疊預覽 · 按一下行以編輯");
   code.outline.setAttribute("aria-label",previewText);
@@ -420,8 +426,9 @@ function fileMenu(e,t,items=[]){
   const view=fileView(t),item=items.length===1?items[0]:null;
   const actions=[];
   if(item){
-    if(item.directory)actions.push(["folder","打开目录",()=>listFiles(t,item.path)]);
-    else if(!item.symbolicLink)actions.push(["edit","编辑文本",()=>editRemote(t,item)]);
+    if(item.directory)actions.push(["folder","打开目录",()=>browseDirectory(t,item.path)]);
+    else if(!item.symbolicLink)actions.push(["edit","编辑文本",()=>editRemote(t,item)],
+      ["external",tr("使用外部编辑器…","Open in external editor…","使用外部編輯器…"),()=>externalEdit(t,item)]);
     actions.push(["edit","重命名",()=>nameRemote(t,false,item)]);
     if(!item.symbolicLink)actions.push(["settings","属性与权限",()=>remoteMode(t,item)]);
   }
@@ -431,12 +438,14 @@ function fileMenu(e,t,items=[]){
   actions.push(["file",items.length?"复制所选路径":"复制目录路径",()=>copyFilePaths(t,items)]);
   if(items.length)actions.push(["trash","删除所选项目",()=>removeRemote(t,items)]);
   actions.push(null,["file","新建文件",()=>nameRemote(t,false)],["folderPlus","新建目录",()=>nameRemote(t,true)],
-    ["upload","上传文件",()=>upload(t)],["upload","上传文件夹",()=>upload(t,true)]);
+    ["upload","上传文件",()=>upload(t)],["upload","上传文件夹",()=>upload(t,true)],["refresh","刷新",()=>listFiles(t,t.dir)]);
   if(!items.length)actions.push(null,["search",view.hidden?"隐藏点文件":"显示隐藏文件",()=>{
     view.hidden=!view.hidden;view.selection.clear();view.anchor=null;renderFiles();
   }],["folder","访问历史",()=>showFileHistory(t)],
     ["terminal",view.follow?"取消跟随终端":"跟随终端目录",()=>toggleFileFollow(t)],
-    ["terminal","启用 Bash / Zsh 目录报告…",()=>enableFolderReport(t)]);
+    view.shell.twoWay?["terminal",tr("停止双向同步，保留跟随","Stop two-way sync, keep following","停止雙向同步，保留跟隨"),()=>stopDirectorySync(t)]:
+      ["terminal",tr("启用双向目录同步…","Enable two-way folder sync…","啟用雙向目錄同步…"),()=>enableFolderReport(t,true)],
+    ...(!view.shell.twoWay?[["terminal","启用 Bash / Zsh 目录报告…",()=>enableFolderReport(t)]]:[]));
   menu(e,actions);
 }
 function showFileProgress(job){
@@ -487,7 +496,7 @@ async function showFileQueue(t){
     draw();
   });
   const clear=btn(uiText("清除已结束"),()=>{
-    view.jobs=view.jobs.filter(r=>r.pending||r.work);
+    view.jobs=view.jobs.filter(r=>r.pending||r.work||r.job);
     draw();renderFileTools(t);
   });
   const controls=el("div","bar",pause,resume,cancel,el("span","fill"),clear);
@@ -497,8 +506,8 @@ async function showFileQueue(t){
     pause.disabled=!eligible||switching||!(active()&&!fileUI.job.paused||view.jobs.some(r=>r.pending&&!r.held));
     resume.disabled=!eligible||switching||!(active()&&fileUI.job.paused||view.jobs.some(r=>r.held));
     cancel.disabled=!active()&&!view.jobs.some(r=>r.pending);
-    clear.disabled=!view.jobs.some(r=>!r.work&&!r.pending);
-    const signature=JSON.stringify([eligible,...view.jobs.map(r=>[r.name,r.state,!!r.work,!!r.switching])]);
+    clear.disabled=!view.jobs.some(r=>!r.work&&!r.pending&&!r.job);
+    const signature=JSON.stringify([eligible,...view.jobs.map(r=>[r.name,r.state,!!r.work,!!r.job,!!r.restored,!!r.switching])]);
     if(signature!==previous){
       previous=signature;
       const rows=view.jobs.map(row=>{
@@ -522,8 +531,9 @@ async function showFileQueue(t){
             draw();
           }));
         }else if(row.job){
-          const retry=btn(uiText("重试"),()=>finish(row),"retryTransfer");
-          retry.disabled=!eligible;line.append(retry);
+          const retry=btn(uiText(row.restored?"续传":"重试"),()=>finish(row),"retryTransfer");
+          const cancel=btn(uiText("取消"),async()=>{await cancelQueued(row);draw();});
+          retry.disabled=!eligible||!!row.switching;cancel.disabled=!!row.switching;line.append(retry,cancel);
         }
         return line;
       });
@@ -552,7 +562,7 @@ function initFileTools(){
   }
   function go(t,step){
     const view=fileView(t),i=view.cursor+step;
-    if(view.history[i])return listFiles(t,view.history[i],i);
+    if(view.history[i])return browseDirectory(t,view.history[i],i);
   }
   tools.prepend(control("fileFolders","切换目录树","panel",()=>{$("fileTree").hidden=!$("fileTree").hidden;fileView(currentTab()).tree=!$("fileTree").hidden;renderFiles();}),
     control("fileBack","后退","right",t=>go(t,-1)),control("fileNext","前进","right",t=>go(t,1)));
@@ -594,30 +604,32 @@ function initFileTools(){
   $("files").querySelector("th").prepend(all);
   wrap.oncontextmenu=e=>{if(!e.target.closest("tr"))fileMenu(e,currentTab());};
   $("files").onkeydown=guard(e=>{
-    const t=currentTab();if(t?.stage!=="connected"||t.listing)return;
-    const view=fileView(t),cmd=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+    const t=currentTab();if(t?.stage!=="connected"||t.listing||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+    const view=fileView(t),key=e.key.toLowerCase(),modifier=e.ctrlKey||e.metaKey;
+    const cmd=modifier&&!e.shiftKey&&!e.altKey,alt=e.altKey&&!modifier&&!e.shiftKey,plain=!modifier&&!e.shiftKey&&!e.altKey;
     let action;
     if(cmd&&key==="f")action=()=>fileSearch(t,true);
-    else if(key==="escape"&&view.searching)action=()=>fileSearch(t,false);
+    else if(plain&&key==="escape"&&view.searching)action=()=>fileSearch(t,false);
     else if(cmd&&key==="l")action=()=>{fileSearch(t,false);$("path").focus();$("path").select();};
     else if(e.target.matches("input:not([type=checkbox])"))return;
-    else if(e.altKey&&key==="arrowleft")action=()=>go(t,-1);
-    else if(e.altKey&&key==="arrowright")action=()=>go(t,1);
-    else if(e.altKey&&key==="arrowup")action=()=>$("up").click();
-    else if(e.altKey&&key==="arrowdown")action=()=>showFileHistory(t);
-    else if(key==="f5")action=()=>listFiles(t,t.dir);
-    else if(cmd&&key==="n")action=()=>nameRemote(t,e.shiftKey);
+    else if(alt&&key==="arrowleft")action=()=>go(t,-1);
+    else if(alt&&key==="arrowright")action=()=>go(t,1);
+    else if(alt&&key==="arrowup")action=()=>$("up").click();
+    else if(alt&&key==="arrowdown")action=()=>showFileHistory(t);
+    else if(plain&&key==="f5")action=()=>listFiles(t,t.dir);
+    else if(modifier&&!e.altKey&&key==="n")action=()=>nameRemote(t,e.shiftKey);
     else if(cmd&&key==="a")action=()=>{all.checked=true;all.onchange();};
     else if(cmd&&key==="v")action=()=>moveRemote(t,view.cut,true);
+    else if(plain&&key==="contextmenu"||!modifier&&!e.altKey&&e.shiftKey&&key==="f10")action=()=>fileMenu(e,t,selectedFiles(t));
     else{
       const items=selectedFiles(t),single=items.length===1?items[0]:null;
-      if(!items.length)return;
       if(cmd&&key==="c")action=()=>copyFilePaths(t,items);
+      else if(!items.length)return;
       else if(cmd&&key==="x")action=()=>cutRemote(t,items);
-      else if(key==="f2"&&single)action=()=>nameRemote(t,false,single);
-      else if(key==="f4"&&single&&!single.symbolicLink)action=()=>remoteMode(t,single);
-      else if(key==="f6")action=()=>moveRemote(t,items);
-      else if(key==="delete")action=()=>removeRemote(t,items);
+      else if(plain&&key==="f2"&&single)action=()=>nameRemote(t,false,single);
+      else if(plain&&key==="f4"&&single&&!single.symbolicLink)action=()=>remoteMode(t,single);
+      else if(plain&&key==="f6")action=()=>moveRemote(t,items);
+      else if(plain&&key==="delete")action=()=>removeRemote(t,items);
     }
     if(action){e.preventDefault();e.stopPropagation();return action();}
   });

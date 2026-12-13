@@ -21,14 +21,14 @@ async function showPing(preferred=currentTab()?.server.id){
   function blocked(row){
     const t=row.tab;
     if(!t)return null;
-    if(t.stage!=="connected"||t.closing||t.moving||app.tabs.get(t.id)!==t)return "Disconnected";
+    if(t.stage!=="connected"||t.closing||t.moving)return "Disconnected";
     return t.server.enableExecChannel?null:"ExecDisabled";
   }
   function valid(){
     return target&&app.state?.servers?.some(s=>s.id===target.id&&s.version===target.version&&s.host===target.host);
   }
   function makeRow(tab,index){
-    const name=tab?index+" · "+tab.server.name:"本机",address=tab?endpoint(tab.server):"ICMP";
+    const name=tab?(tab.here?index:uiText("窗口")+" "+tab.windowId)+" · "+tab.server.name:"本机",address=tab?endpoint(tab.server):"ICMP";
     const box=Object.assign(el("input"),{type:"checkbox",checked:!tab});
     box.setAttribute("aria-label",name);
     const graph=el("div","pingHistory");
@@ -91,15 +91,19 @@ async function showPing(preferred=currentTab()?.server.id){
     target=next;issue.textContent="";
     if(changed){paused=false;reset();}else render();
   }
-  function reload(id){
+  async function reload(id){
+    if(app.aux)app.state.servers=(await api("app.info")).servers;
+    const tabs=await api("app.liveTargets");
     const servers=app.state.servers;
     destination.replaceChildren(new Option("选择已保存的服务器",""),...servers.map(s=>new Option(s.name+"　"+s.host,s.id)));
     destination.value=servers.some(s=>s.id===id)?id:"";
-    const tabs=[...app.tabs.values()].filter(t=>t.stage==="connected"&&!t.closing&&!t.moving);
-    const previous=new Map(rows.map(r=>[r.tab,r]));
+    const previous=new Map(rows.map(r=>[r.tab?.stamp,r]));
     rows=[null,...tabs].map((t,i)=>{
-      const row=previous.get(t)||makeRow(t,i);
-      if(!row.history)clearRow(row);
+      const prior=previous.get(t?.stamp),row=makeRow(t,i);
+      if(prior){
+        for(const key of ["history","lost","sent","sum","min","max","skip"])row[key]=prior[key];
+        row.box.checked=prior.box.checked;
+      }else clearRow(row);
       return row;
     });
     body.replaceChildren(...rows.map(r=>r.tr));
@@ -125,7 +129,8 @@ async function showPing(preferred=currentTab()?.server.id){
     const active=rows.filter(row=>row.box.checked&&!blocked(row)&&!row.skip);
     const sessionIds=active.filter(row=>row.tab).map(row=>row.tab.id);
     try{
-      const response=await api("session.ping",{operationId:id,serverId:target.id,expectedVersion:target.version,sessionIds});
+      const response=await api("session.ping",{operationId:id,serverId:target.id,expectedVersion:target.version,sessionIds,
+        sessionStamps:active.filter(row=>row.tab).map(row=>row.tab.stamp)});
       if(id!==operation)return;
       if(!valid()){operation=null;pause();return;}
       if(version===revision){
@@ -143,7 +148,13 @@ async function showPing(preferred=currentTab()?.server.id){
     }
   }
   destination.onchange=choose;
-  reload(preferred);
-  try{await modal("多地点 Ping",[root],"关闭",()=>true,{wide:true,only:true});}
+  await reload(preferred);
+  try{
+    await modal("多地点 Ping",[root],"关闭",()=>true,{wide:true,only:true,ready:finish=>{
+      if(!app.aux)refresh.after(btn(uiText("独立窗口"),async()=>{
+        await api("app.monitorWindow",{kind:"ping",serverId:target?.id});finish(null);
+      },"plain","external"));
+    }});
+  }
   finally{if(running)pause();}
 }

@@ -30,7 +30,7 @@ internal sealed partial class WorkspaceHost
         int Scrollback = 6000, bool CursorBlink = true, bool CopyOnSelect = false, int RightClick = 4,
         int MiddleClick = 0, bool DoubleCtrl = true, bool AltHistory = true, bool ConfirmClose = false,
         Dictionary<string, Binding>? Shortcuts = null, string UiLanguage = "zh-CN",
-        int Opacity = 14, string BackgroundId = "", bool CloseToTray = false);
+        int Opacity = 14, string BackgroundId = "", bool CloseToTray = false, bool AutoSelect = true, bool ClipboardKeys = true);
     private sealed record BackgroundCopy(string Name, byte[] Data);
     private const int MaxBackgroundBytes = 8 * 1024 * 1024;
 
@@ -101,6 +101,8 @@ internal sealed partial class WorkspaceHost
             if (pair.Key == "BackgroundId") continue;
             if (pair.Key == "Opacity" && !args.TryGetProperty("opacity", out _)) continue;
             if (pair.Key == "CloseToTray" && !args.TryGetProperty("closeToTray", out _)) continue;
+            if (pair.Key == "AutoSelect" && !args.TryGetProperty("autoSelect", out _)) continue;
+            if (pair.Key == "ClipboardKeys" && !args.TryGetProperty("clipboardKeys", out _)) continue;
             if (pair.Key == "Shortcuts")
             {
                 var dict = (desktop["Shortcuts"] ??= new JsonObject()).AsObject();
