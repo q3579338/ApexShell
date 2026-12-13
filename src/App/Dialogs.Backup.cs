@@ -26,7 +26,7 @@ internal static partial class Dialogs
         var dialog = Create(owner, export ? Ui.T("导出配置") : Ui.T("导入 ApexShell 备份"), pane, 505);
         if (summary != null) pane.Children.Add(Hint(Describe(summary), "ForegroundBrush"));
         pane.Children.Add(Hint(export
-            ? Ui.T("备份包含连接、设置、快捷命令、历史记录、主机指纹、已保存的 SSH 凭据和内置密钥库，不含外部文件和传输任务。")
+            ? Ui.T("备份包含连接、设置、快捷命令、历史记录、主机指纹、内置密钥库以及已保存的 SSH 和远程桌面凭据，不含外部文件和传输任务。")
             : Ui.T("只导入来源可信的备份。验证后可先预览，再确认导入。"), "ForegroundBrush"));
         pane.Children.Add(Hint(path, "SecondaryBrush"));
         var password = new PasswordBox();
@@ -62,7 +62,7 @@ internal static partial class Dialogs
                     var preview = new StackPanel { Margin = new Thickness(22, 18, 22, 16) };
                     var verify = Create(dialog, Ui.T("确认导入配置"), preview, 505);
                     preview.Children.Add(Hint(Ui.F($"备份时间  {backup.Created.LocalDateTime:yyyy-MM-dd HH:mm}\n{Describe(backup.Summary)}"), "ForegroundBrush"));
-                    preview.Children.Add(Hint(Ui.T("还会恢复设置、历史记录、已保存的 SSH 凭据、主机指纹和内置密钥库。"), "SecondaryBrush"));
+                    preview.Children.Add(Hint(Ui.T("还会恢复设置、历史记录、已保存的 SSH 和远程桌面凭据、主机指纹和内置密钥库。"), "SecondaryBrush"));
                     preview.Children.Add(Hint(backup.ProtectedWorkspace ? Ui.T("打开时仍需输入原工作区主密码。")
                         : Ui.T("原工作区未设主密码。恢复后，持有完整工作区的人可使用已保存的凭据。"), "ForegroundBrush"));
                     preview.Children.Add(Hint(firstRun ? Ui.T("导入后直接打开此工作区。")

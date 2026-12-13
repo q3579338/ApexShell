@@ -87,12 +87,13 @@ internal partial class ServerEditor : Window
 
 internal static partial class Dialogs
 {
-    internal sealed record ServerEdit(ServerProfile Profile, string? Password);
+    internal sealed record ServerEdit(ServerProfile Profile, string? Password, bool ClearRdpPassword = false);
 
     internal static ServerEdit? EditServer(Window owner, ServerProfile? original, IReadOnlyList<GroupChoice> groups,
         Guid? parent, IReadOnlyList<ServerProfile> hosts, PortableVault? vault = null,
         SshKeySelection? initialKey = null, Func<Window, SshKeySelection?, SshKeySelection?>? selectKey = null,
-        IReadOnlyList<SavedVlessNode>? savedNodes = null, Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null)
+        IReadOnlyList<SavedVlessNode>? savedNodes = null, Func<Window, SavedVlessNode?, VlessPickerUpdate?>? manageNodes = null,
+        bool hasRdpPassword = false)
     {
         var w = new ServerEditor { Owner = owner, Title = original == null ? Ui.T("新建连接") : Ui.T("编辑连接") };
         w.Protocol.SelectedIndex = original?.Protocol == ProtocolKind.Rdp ? 1 : 0;
@@ -137,6 +138,17 @@ internal static partial class Dialogs
             network.Mode.Focus();
         };
 
+        bool HasSavedRdpPassword() => vault != null && hasRdpPassword && w.Protocol.SelectedIndex == 1 &&
+            original is { Protocol: ProtocolKind.Rdp } &&
+            original.Host.Equals(w.Host.Text.Trim().TrimStart('[').TrimEnd(']'), StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(w.Port.Text, out int port) && original.Port == port && original.Username == w.Username.Text.Trim();
+
+        bool PasswordEntered()
+        {
+            using var input = w.Password.SecurePassword;
+            return input.Length > 0;
+        }
+
         void Update(bool changePort)
         {
             bool rdp = w.Protocol.SelectedIndex == 1, key = w.Auth.SelectedIndex == 1;
@@ -145,20 +157,38 @@ internal static partial class Dialogs
             var ssh = rdp ? Visibility.Collapsed : Visibility.Visible;
             w.Auth.Visibility = w.MethodLabel.Visibility = w.Advanced.Visibility = w.KeyLabel.Visibility = w.KeyRow.Visibility = ssh;
             w.TerminalItem.Visibility = w.ProxyItem.Visibility = w.TunnelItem.Visibility = ssh;
-            w.RdpDisplayPanel.Visibility = w.DesktopInfo.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpDisplayPanel.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
+            w.DesktopInfo.Visibility = rdp && vault == null ? Visibility.Visible : Visibility.Collapsed;
+            w.RdpPasswordInfo.Visibility = rdp && vault != null ? Visibility.Visible : Visibility.Collapsed;
             w.KeyRow.IsEnabled = key;
-            w.PasswordLabel.Visibility = w.Password.Visibility = !rdp && !key ? Visibility.Visible : Visibility.Collapsed;
-            w.KeepHint.Visibility = !rdp && !key && original is { Authentication: AuthenticationKind.Password, Protocol: ProtocolKind.Ssh } &&
+            bool showPassword = rdp ? vault != null : !key;
+            bool savedRdp = HasSavedRdpPassword();
+            bool keepSsh = !rdp && !key && original is { Authentication: AuthenticationKind.Password, Protocol: ProtocolKind.Ssh } &&
                 original.Host.Equals(w.Host.Text.Trim(), StringComparison.OrdinalIgnoreCase) && original.Port.ToString() == w.Port.Text &&
-                original.Username == w.Username.Text.Trim() && w.Password.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                original.Username == w.Username.Text.Trim();
+            w.PasswordLabel.Visibility = w.Password.Visibility = showPassword ? Visibility.Visible : Visibility.Collapsed;
+            w.ClearRdpPassword.Visibility = savedRdp ? Visibility.Visible : Visibility.Collapsed;
+            w.Password.IsEnabled = !savedRdp || w.ClearRdpPassword.IsChecked != true;
+            w.KeepHint.Visibility = (keepSsh || savedRdp) && w.Password.IsEnabled && !PasswordEntered()
+                ? Visibility.Visible : Visibility.Collapsed;
             if (rdp) w.Categories.SelectedIndex = 0;
         }
-        w.Protocol.SelectionChanged += (_, _) => Update(true);
+
+        void TargetChanged(bool changePort)
+        {
+            if (changePort || w.Protocol.SelectedIndex == 1) w.Password.Clear();
+            w.ClearRdpPassword.IsChecked = false;
+            Update(changePort);
+        }
+
+        w.Protocol.SelectionChanged += (_, _) => TargetChanged(true);
         w.Auth.SelectionChanged += (_, _) => Update(false);
         w.Password.PasswordChanged += (_, _) => Update(false);
-        w.Host.TextChanged += (_, _) => Update(false);
-        w.Port.TextChanged += (_, _) => Update(false);
-        w.Username.TextChanged += (_, _) => Update(false);
+        w.ClearRdpPassword.Checked += (_, _) => { w.Password.Clear(); Update(false); };
+        w.ClearRdpPassword.Unchecked += (_, _) => Update(false);
+        w.Host.TextChanged += (_, _) => TargetChanged(false);
+        w.Port.TextChanged += (_, _) => TargetChanged(false);
+        w.Username.TextChanged += (_, _) => TargetChanged(false);
         Update(false);
 
         ServerEdit? result = null;
@@ -173,7 +203,14 @@ internal static partial class Dialogs
                 string account = w.Username.Text.Trim();
                 bool rdp = w.Protocol.SelectedIndex == 1;
                 if ((!rdp && account.Length == 0) || account.Any(char.IsControl))
-                    throw new ArgumentException(Ui.T("请填写有效的 SSH 用户名。"));
+                    throw new ArgumentException(rdp ? Ui.T("用户名包含无效字符。") : Ui.T("请填写有效的 SSH 用户名。"));
+                bool clearRdpPassword = HasSavedRdpPassword() && w.ClearRdpPassword.IsChecked == true;
+                bool saveRdpPassword = rdp && vault != null && !clearRdpPassword && PasswordEntered();
+                if (saveRdpPassword && account.Length == 0)
+                {
+                    w.Username.Focus();
+                    throw new ArgumentException(Ui.T("保存远程桌面密码前，请填写用户名。"));
+                }
                 var display = rdp ? w.ReadDisplay() : null;
                 bool useKey = !rdp && w.Auth.SelectedIndex == 1;
                 string? key = selectKey == null ? w.KeyPath.Text.Trim() : selection?.Path;
@@ -193,7 +230,7 @@ internal static partial class Dialogs
                     Protocol: rdp ? ProtocolKind.Rdp : ProtocolKind.Ssh, Route: options.Route, Forwards: options.Rules,
                     ManagedKeyId: useKey ? selection?.Id : null, Notes: string.IsNullOrWhiteSpace(w.Notes.Text) ? null : w.Notes.Text,
                     EnableExecChannel: w.Exec.IsChecked == true, RdpDisplay: display);
-                result = new(profile, rdp || useKey ? null : w.Password.Password);
+                result = new(profile, saveRdpPassword || (!rdp && !useKey) ? w.Password.Password : null, clearRdpPassword);
                 w.DialogResult = true;
             }
             catch (Exception ex) when (ex is ArgumentException or CryptographicException or NotSupportedException)

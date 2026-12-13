@@ -73,6 +73,7 @@ internal static partial class Program
             Console.WriteLine("PASS RDP to SSH on an unchanged custom port preserved the newly saved password.");
             Console.WriteLine("PASS classic server editor persisted notes, protected password, VLESS and Exec preference. Blank edit preserved credentials and route, legacy monitoring remains enabled.");
             await CheckRdpDisplay(owner, store, destination);
+            await CheckRdpPassword(owner, store, credentials, data);
         }
         finally { owner.Close(); }
     }

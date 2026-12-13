@@ -30,7 +30,7 @@ internal static partial class Dialogs
         var disableAfterUnlock = new CheckBox
         {
             Content = Ui.T("解锁后停用主密码，下次直接打开工作区"), IsChecked = false, Margin = new Thickness(0, 2, 0, 8),
-            ToolTip = Ui.T("停用后，拿到完整 Data 文件夹的人就能使用已保存的 SSH 凭据。")
+            ToolTip = Ui.T("停用后，拿到完整 Data 文件夹的人就能使用已保存的 SSH 和远程桌面凭据。")
         };
         bool restored = false;
         if (!create) pane.Children.Add(disableAfterUnlock);
@@ -39,7 +39,7 @@ internal static partial class Dialogs
             AddField(pane, Ui.T("再次输入主密码（未设置可留空）"), confirm);
             if (PortableWorkspace.HasLegacyData(legacy)) pane.Children.Add(migrate);
             else migrate.IsChecked = false;
-            pane.Children.Add(Hint(Ui.T("如果不设主密码，拿到完整 Data 文件夹的人就能使用已保存的 SSH 凭据。"), "SecondaryBrush"));
+            pane.Children.Add(Hint(Ui.T("如果不设主密码，拿到完整 Data 文件夹的人就能使用已保存的 SSH 和远程桌面凭据。"), "SecondaryBrush"));
         }
         if (create)
         {
@@ -114,7 +114,7 @@ internal static partial class Dialogs
         var confirm = new PasswordBox();
         AddField(fields, original ? Ui.T("新主密码（留空则不更改）") : Ui.T("主密码（至少 8 个字符）"), password);
         AddField(fields, Ui.T("再次输入主密码"), confirm);
-        var hint = Hint(Ui.T("关闭验证后，拿到完整 Data 文件夹的人就能使用已保存的 SSH 凭据。"), "SecondaryBrush");
+        var hint = Hint(Ui.T("关闭验证后，拿到完整 Data 文件夹的人就能使用已保存的 SSH 和远程桌面凭据。"), "SecondaryBrush");
         var feedback = Hint("", "DangerBrush");
         page.Children.Add(enable);
         page.Children.Add(fields);

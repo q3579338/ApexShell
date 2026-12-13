@@ -202,6 +202,14 @@ public sealed class PortableCredentials(string directory, PortableVault vault) :
 
     private string Identity(ServerProfile server)
     {
+        // Keep the original SSH keys byte-for-byte compatible. A protocol change
+        // must never allow either client to read the other client's password.
+        if (server.Protocol == ProtocolKind.Rdp)
+        {
+            var identity = string.Join("\n", server.Host.Trim().TrimStart('[').TrimEnd(']').ToLowerInvariant(),
+                server.Port, server.Username);
+            return $"{server.Id:N}/rdp/{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))}";
+        }
         var keyPath = server.ManagedKeyId is Guid id ? $"managed-key/{id:N}" :
             WorkspaceStore.StorePath(Path.GetDirectoryName(Path.GetFullPath(directory))!, server.KeyPath);
         return SshCredentialIdentity.For(server, keyPath);
@@ -217,6 +225,11 @@ public sealed class PortableCredentials(string directory, PortableVault vault) :
 
     private Dictionary<string, string> Load() => JsonFile.Read<Dictionary<string, string>>(path, vault)
         ?? throw new IOException(CoreMessages.T("便携目录中缺少 SSH 凭据文件，请还原完整的 Data 文件夹。"));
+
+    public bool HasPassword(ServerProfile server)
+    {
+        lock (gate) return Load().GetValueOrDefault(Identity(server)) is { Length: > 0 };
+    }
 
     public string? Read(ServerProfile server)
     {

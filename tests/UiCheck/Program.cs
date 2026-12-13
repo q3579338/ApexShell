@@ -751,6 +751,7 @@ internal static partial class Program
                 CheckMasterDialog(data);
                 CheckBackupDialog(window, data, destination);
                 await CheckServerEditor(data, destination);
+                CheckDesktopControl();
                 await CheckVlessLibrary(data);
                 await CheckVlessDetails(data, destination);
                 await CheckOptionalMaster(window, data);

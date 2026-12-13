@@ -27,6 +27,9 @@
       <Setter Property="BorderBrush" Value="#C2C2C2"/><Setter Property="Foreground" Value="Black"/>
       <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="#F2F2F2"/></Trigger></Style.Triggers>
     </Style>
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
+      <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="#F2F2F2"/></Trigger></Style.Triggers>
+    </Style>
     <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
       <Setter Property="BorderBrush" Value="#C2C2C2"/><Setter Property="Foreground" Value="Black"/>
       <Setter Property="Padding" Value="6,2"/>
@@ -88,7 +91,7 @@
               </ComboBox>
               <Label Content="{loc:Tr Text='用户名:'}" Grid.Row="1" Target="{Binding ElementName=Username}"/>
               <TextBox x:Name="Username" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="{loc:Tr Text='用户名'}"/>
-              <Label x:Name="PasswordLabel" Content="{loc:Tr Text='密码:'}" Grid.Row="2" Target="{Binding ElementName=Password}"/>
+              <Label x:Name="PasswordLabel" Content="{loc:Tr Text='密码:'}" Grid.Row="2" Target="{Binding ElementName=Password}" IsEnabled="{Binding IsEnabled,ElementName=Password}"/>
               <PasswordBox x:Name="Password" Grid.Row="2" Grid.Column="1" Margin="0,2,0,3" BorderBrush="#C2C2C2" AutomationProperties.Name="{loc:Tr Text='登录密码'}"
                            ToolTip="{loc:Tr Text='密码会加密保存。同一服务器和账号下，留空可保留原密码。'}"/>
               <TextBlock x:Name="KeepHint" TextWrapping="Wrap" Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="11" Foreground="#626262" Text="{loc:Tr Text='留空保留原密码'}"/>
@@ -97,7 +100,11 @@
                 <Button x:Name="Browse" DockPanel.Dock="Right" Content="{loc:Tr Text='浏览...'}" Margin="7,0,0,0"/>
                 <TextBox x:Name="KeyPath" AutomationProperties.Name="{loc:Tr Text='私钥'}"/>
               </DockPanel>
+              <CheckBox x:Name="ClearRdpPassword" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3,0,3" Visibility="Collapsed"
+                        Content="{loc:Tr Text='清除已保存的密码'}"/>
               <TextBlock x:Name="DesktopInfo" Grid.Row="4" Grid.ColumnSpan="3" TextWrapping="Wrap" Margin="0,4,0,0" Text="{loc:Tr Text='登录凭据由 Windows 远程桌面管理。'}"/>
+              <TextBlock x:Name="RdpPasswordInfo" Grid.Row="4" Grid.ColumnSpan="3" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
+                         FontSize="12" Foreground="#545454" Text="{loc:Tr Text='密码会加密保存在工作区。未设主密码时，拿到完整工作区的人也能使用此密码。'}"/>
             </Grid>
           </GroupBox>
           <GroupBox x:Name="RdpDisplayPanel" Header="{loc:Tr Text='显示'}" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="365">

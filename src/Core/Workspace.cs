@@ -152,7 +152,7 @@ public sealed class WorkspaceStore(string directory, PortableVault? vault = null
         var now = DateTimeOffset.UtcNow;
         if (Vault != null)
         {
-            var expired = workspace.DeletedServers.Where(s => s.Protocol == ProtocolKind.Ssh &&
+            var expired = workspace.DeletedServers.Where(s =>
                 workspace.DeletedAt.TryGetValue(s.Id, out var removed) && removed <= now.AddDays(-30)).Select(s => s.Id).ToHashSet();
             expired.ExceptWith(workspace.Servers.Select(s => s.Id));
             if (expired.Count > 0) new PortableCredentials(DirectoryPath, Vault).ForgetExpired(expired);

@@ -429,9 +429,20 @@ public partial class MainWindow : Window
     private void EditServer(ServerProfile? previous)
     {
         if (importing) { AppStatus.Text = Ui.T("正在导入连接，请稍候。"); return; }
+        bool hasRdpPassword;
+        try
+        {
+            hasRdpPassword = previous?.Protocol == ProtocolKind.Rdp && credentials is PortableCredentials portable &&
+                portable.HasPassword(previous);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
+        {
+            ShowError(Ui.T("无法读取工作区凭据"), ex);
+            return;
+        }
         var edit = Dialogs.EditServer(DialogOwner, previous, GroupChoices(), SelectedGroup, workspace.Servers, store.Vault,
             CurrentKey(previous), keyLibrary == null ? null : (owner, current) => SelectManagedKey(owner, current, previous?.Id),
-            savedNodes: workspace.VlessNodes, manageNodes: ManageVlessFromEditor);
+            savedNodes: workspace.VlessNodes, manageNodes: ManageVlessFromEditor, hasRdpPassword: hasRdpPassword);
         if (edit is null) return;
         var updated = edit.Profile;
         var next = workspace.Copy();
@@ -444,12 +455,15 @@ public partial class MainWindow : Window
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or ArgumentException or System.Security.Cryptography.CryptographicException)
             { ShowError(Ui.T("连接已保存，密码未能保存"), ex); return; }
         }
-        if (previous?.Protocol != ProtocolKind.Ssh) return;
-        if (previous.Host.Equals(updated.Host, StringComparison.OrdinalIgnoreCase) && previous.Port == updated.Port &&
-            previous.Protocol == updated.Protocol && previous.Username == updated.Username && previous.Authentication == updated.Authentication && previous.ManagedKeyId == updated.ManagedKeyId &&
-            string.Equals(previous.KeyPath, updated.KeyPath, StringComparison.OrdinalIgnoreCase)) return;
+        if (previous == null || (previous.Protocol == ProtocolKind.Rdp && !hasRdpPassword)) return;
+        if (!edit.ClearRdpPassword && previous.Host.Equals(updated.Host, StringComparison.OrdinalIgnoreCase) &&
+            previous.Port == updated.Port && previous.Protocol == updated.Protocol && previous.Username == updated.Username &&
+            (updated.Protocol == ProtocolKind.Rdp || (previous.Authentication == updated.Authentication &&
+                previous.ManagedKeyId == updated.ManagedKeyId &&
+                string.Equals(previous.KeyPath, updated.KeyPath, StringComparison.OrdinalIgnoreCase)))) return;
         try { credentials.Forget(previous); }
-        catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException) { ShowError(Ui.T("旧连接凭据未移除"), error); }
+        catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
+        { ShowError(Ui.T("旧连接凭据未移除"), error); }
     }
 
     private void NewGroupClicked(object sender, RoutedEventArgs e)
@@ -768,7 +782,16 @@ public partial class MainWindow : Window
             if (manager is not null && CloseOnConnect.IsChecked == true) manager.Close();
             if (server.Protocol == ProtocolKind.Rdp)
             {
-                RemoteDesktop.Open(server, store.DirectoryPath);
+                var password = (credentials as PortableCredentials)?.Read(server);
+                if (string.IsNullOrEmpty(password))
+                    RemoteDesktop.Open(server, store.DirectoryPath);
+                else if (!WorkspaceDesktop.TryOpen(server, password))
+                {
+                    if (Dialogs.ConfirmChoice(DialogOwner,
+                        Ui.T("无法启动 Windows 远程桌面控件。是否改用系统客户端？本次不会传入工作区密码。"),
+                        Ui.T("远程桌面"), MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    RemoteDesktop.Open(server, store.DirectoryPath);
+                }
                 RecordVisit(server);
                 AppStatus.Text = Ui.F($"已打开 Windows 远程桌面 · {server.Name}");
                 return;
@@ -784,7 +807,8 @@ public partial class MainWindow : Window
                     SessionTabs.SelectedItem is SessionTab current && current.Pane == pane) SessionTabs.SelectedItem = prior;
             }
         }
-        catch (Exception error) when (error is ArgumentException or Win32Exception or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is ArgumentException or Win32Exception or IOException or UnauthorizedAccessException
+            or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
         { ShowError(Ui.T("无法打开连接"), error); }
     }
 

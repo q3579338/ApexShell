@@ -9,6 +9,7 @@ public partial class App : Application
 {
     private WorkbenchInstance? instance;
     private PortableVault? vault;
+    private WorkspaceStore? workspaceStore;
     private FileStream? folderLease;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -42,7 +43,8 @@ public partial class App : Application
             }
             if (session == null) { Shutdown(); return; }
             vault = session.Vault;
-            var window = new MainWindow(new WorkspaceStore(data, vault));
+            workspaceStore = new WorkspaceStore(data, vault);
+            var window = new MainWindow(workspaceStore);
             if (session.MigrationResult != null) window.AppStatus.Text = session.MigrationResult;
             MainWindow = window;
             ShutdownMode = ShutdownMode.OnLastWindowClose;
@@ -65,7 +67,17 @@ public partial class App : Application
         }
         var windows = Current.Windows.OfType<MainWindow>().ToArray();
         var current = windows.FirstOrDefault(w => w.IsActive) ?? windows.LastOrDefault();
-        if (current == null) return;
+        if (current == null)
+        {
+            // A standalone Remote Desktop window can outlive the last workspace window.
+            if (Current is App { workspaceStore: { } store } app && Current.Windows.OfType<WorkspaceDesktop>().Any())
+            {
+                var reopened = new MainWindow(store);
+                app.MainWindow = reopened;
+                reopened.Show();
+            }
+            return;
+        }
         if (!current.IsVisible || current.WindowState == WindowState.Minimized || !current.IsEnabled)
             current.RestoreWindow();
         else current.OpenWorkspaceWindow();
