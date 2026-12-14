@@ -2,7 +2,9 @@
 
 **Windows x64 · 0.8.0**　[下载安装版 EXE](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-Setup-x64.exe) · [下载便携版 ZIP](https://github.com/q3579338/ApexShell/releases/download/v0.8.0/ApexShell-0.8.0-win-x64.zip) · [更新说明和 SHA-256 校验值](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)
 
-**[macOS、Ubuntu 和 Debian 桌面预览版](docs/desktop-1.0.md)**　1.0.0-preview.7 改用 Mac PKG，Linux 可选内置 FreeRDP 的 DEB。支持后台终端休眠、跨窗口搜索、批量上传、共享 VLESS、跳板机和双向隧道。可与 Windows 0.8 互导加密备份。详见[桌面功能对照表](docs/desktop-parity.md)。当前为本地预览构建，尚未发布。
+**macOS / Ubuntu / Debian · 1.0.0-preview.7 · 未经实机测试**　[下载预览版（UNTESTED）](https://github.com/q3579338/ApexShell/releases/tag/v1.0.0-preview.7-untested) · [安装与迁移指南](docs/desktop-1.0.md) · [与 Windows 版的功能对照](docs/desktop-parity.md)
+
+Mac 提供 PKG，Linux 提供通用 DEB 和内置 FreeRDP 的版本。支持多窗口、终端休眠、跨窗口搜索、批量上传、共享 VLESS、跳板机和双向隧道。可与 Windows 0.8 互导加密备份。尚未在目标系统上验证安装、启动或连接，请先备份工作区。
 
 ApexShell 的 Windows 版是一款独立开发的便携式 SSH / SFTP 客户端，复刻了 **FinalShell 的经典界面和常用功能**，并在此基础上增加了跨窗口操作和多机管理功能。
 

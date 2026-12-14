@@ -1,4 +1,7 @@
-# ApexShell 1.0 桌面预览版
+# ApexShell 1.0 桌面预览版（未经实机测试）
+
+> [!WARNING]
+> [下载 1.0.0-preview.7 · UNTESTED](https://github.com/q3579338/ApexShell/releases/tag/v1.0.0-preview.7-untested)。所有 Mac 和 Linux 安装包都未经实机测试，可能无法安装或运行。试用前请备份原工作区。
 
 **1.0.0-preview.7** 面向 macOS、Ubuntu 和 Debian 的桌面用户。Windows 继续使用 [0.8.0](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)。三端共用加密的 `.apexbak` 工作区备份，适合自己在电脑之间手动迁移。无需注册账号，也不需要在 VPS 上安装代理程序。
 
@@ -15,17 +18,17 @@ Mac 版改用 PKG，双击安装到“应用程序”。Ubuntu 24.04、Ubuntu 26
 | Ubuntu / Debian，Intel 或 AMD 64 位 | `linux-x64.deb` |
 | Ubuntu / Debian，ARM 64 位 | `linux-arm64.deb` |
 
-安装包内置 Electron、.NET 10 和对应平台的 Xray，使用 VLESS 无需另选内核。构建后可在 `artifacts/portable-package/dist/` 找到对应文件和 `SHA256SUMS`。预览版在 Windows 上交叉构建，已检查文件内容及权限，尚未在 Mac、Ubuntu 或 Debian 上安装和启动。
+安装包内置 Electron、.NET 10 和对应平台的 Xray，使用 VLESS 无需另选内核。GitHub 附件名都含 `UNTESTED`，下载后可用同页的 `SHA256SUMS-1.0.0-preview.7-UNTESTED.txt` 核对文件。自行构建时，`artifacts/portable-package/dist/` 下的文件名省略 `UNTESTED-`。预览版在 Windows 上交叉构建，已检查文件内容及权限，尚未在 Mac、Ubuntu 或 Debian 上安装和启动。
 
 **macOS**　建议使用 macOS 14 或更新版本。退出旧版后，双击与你的芯片对应的 PKG。安装位置为 `/Applications/ApexShell.app`。如果旧版解压在其他目录，安装后请从“应用程序”启动，在“关于 ApexShell”确认版本。安装包不带个人工作区。预览版只有应用本地测试签名，PKG 未经 Developer ID 签名或 Apple 公证，系统可能拦截。参见[打包说明](../tools/PortablePackage/README.md#macos)。
 
 **Ubuntu / Debian** 需要图形桌面。在下载目录运行 `dpkg --print-architecture`。输出 `amd64` 时安装 x64 包，输出 `arm64` 时安装 ARM64 包。以下命令安装 x64 包。
 
 ```sh
-sudo apt install ./ApexShell-1.0.0-preview.7-linux-x64.deb
+sudo apt install ./ApexShell-1.0.0-preview.7-UNTESTED-linux-x64.deb
 ```
 
-需要内置 FreeRDP 时，在 `dist/` 下选择与系统版本对应的 `ubuntu2404/`、`ubuntu2604/` 或 `debian13/`，按同样方式安装其中的 `-freerdp.deb`。例如 Ubuntu 24.04 的 Intel 或 AMD 64 位系统用 `ApexShell-1.0.0-preview.7-linux-x64-ubuntu2404-freerdp.deb`。通用包和内置版二选一。内置版仍需要 X11 或 XWayland 和对应发行版的运行库，安装时由 APT 处理依赖。
+需要内置 FreeRDP 时，在下载页选择文件名含 `ubuntu2404`、`ubuntu2604` 或 `debian13` 的对应版本，按同样方式安装以 `-freerdp.deb` 结尾的文件。例如 Ubuntu 24.04 的 Intel 或 AMD 64 位系统用 `ApexShell-1.0.0-preview.7-UNTESTED-linux-x64-ubuntu2404-freerdp.deb`。通用包和内置版二选一。内置版仍需要 X11 或 XWayland 和对应发行版的运行库，安装时由 APT 处理依赖。
 
 安装后在应用菜单打开 ApexShell。客户端以普通用户身份运行。Linux 安装脚本按需处理该应用的 AppArmor 配置，详情见[打包说明](../tools/PortablePackage/README.md#ubuntu-与-debian)。
 
