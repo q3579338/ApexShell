@@ -148,7 +148,12 @@ async function launchDesktop(s,batch){
   const via=s.route==="vless";
   const message=via?"本机将通过所选 VLESS 节点连接。在外部远程桌面客户端中手动输入密码，使用期间请保持 ApexShell 运行。":
     "将交给本机的 .rdp 客户端打开，请在客户端中验证身份。";
-  if(!await modal("打开远程桌面",[paragraph(s.name+"　"+endpoint(s)+"\n"+routeText(s)+"\n"+message,"")],"打开",()=>true,batchPrompt(batch)))return;
+  const client=!via&&!s.requiresProxy&&s.username?await api("rdp.client"):null;
+  const alternative=client?.available?(client.bundled?tr("内置 FreeRDP","Bundled FreeRDP","內建 FreeRDP"):"FreeRDP"):null;
+  const mode=await modal("打开远程桌面",[paragraph(s.name+"　"+endpoint(s)+"\n"+routeText(s)+"\n"+message,"")],
+    alternative?tr("默认客户端","Default client","預設用戶端"):"打开",choice=>choice,{...batchPrompt(batch),alternative});
+  if(!mode||batch?.cancelled)return;
+  if(mode==="alt")return openFreeDesktop(verifiedServer(s),batch,client);
   const result=await api("app.rdp",{serverId:verifiedServer(s).id,name:s.name,expectedVersion:s.version});
   rememberVisit(s);
   if(result.proxied){await refreshDesktops();notify("远程桌面代理已启动，可在右上角「RDP 代理」中停止。");}

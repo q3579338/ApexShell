@@ -1,11 +1,11 @@
-"""Unix file metadata for deterministic .app ZIP and Debian binary archives."""
+"""Unix file metadata for deterministic desktop installers."""
 
 import gzip
+import lzma
 import io
 import stat
 import struct
 import tarfile
-import zipfile
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -18,7 +18,7 @@ class Entry:
 
 EXEC = stat.S_IFREG | 0o755
 DIRECTORY = Entry(b"", stat.S_IFDIR | 0o755)
-EPOCH = 315532800  # 1980-01-01 UTC, also the first date supported by ZIP
+EPOCH = 315532800  # 1980-01-01 UTC
 
 
 def require(condition, label):
@@ -51,30 +51,10 @@ def directory_tree(files):
     return dict(sorted(tree.items()))
 
 
-def write_zip(path, tree):
-    with zipfile.ZipFile(path, "x") as zip_out:
-        for name, entry in tree.items():
-            is_dir = stat.S_ISDIR(entry.mode)
-            info = zipfile.ZipInfo(name + ("/" if is_dir else ""))
-            info.create_system = 3
-            info.external_attr = entry.mode << 16 | (0x10 if is_dir else 0)
-            if stat.S_ISREG(entry.mode):
-                info.compress_type = zipfile.ZIP_DEFLATED
-            zip_out.writestr(info, entry.data)
-
-
-def verify_zip(path, tree):
-    with zipfile.ZipFile(path) as archive:
-        require(len(archive.infolist()) == len(tree), f"{path.name} entry count")
-        for info, (name, entry) in zip(archive.infolist(), tree.items(), strict=True):
-            require(info.filename == name + ("/" if stat.S_ISDIR(entry.mode) else "") and
-                    info.create_system == 3 and info.external_attr >> 16 == entry.mode and
-                    archive.read(info) == entry.data, f"{path.name} payload mismatch at {name}")
-
-
-def tar_gz(tree):
+def compressed_tar(tree, xz):
     buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=EPOCH, compresslevel=6) as output:
+    with (lzma.LZMAFile(buf, mode="wb", preset=6) if xz else
+          gzip.GzipFile(fileobj=buf, mode="wb", mtime=EPOCH, compresslevel=6)) as output:
         with tarfile.open(fileobj=output, mode="w", format=tarfile.GNU_FORMAT) as tar:
             for name, entry in tree.items():
                 info = tarfile.TarInfo("./" + name)
@@ -102,8 +82,8 @@ def ar_header(name, size):
 def write_deb(path, control, tree):
     with path.open("xb") as package:
         package.write(b"!<arch>\n")
-        for name, value in (("debian-binary", b"2.0\n"), ("control.tar.gz", control), ("data.tar.gz", tree)):
-            payload = value if isinstance(value, bytes) else tar_gz(value)
+        for name, value in (("debian-binary", b"2.0\n"), ("control.tar.gz", control), ("data.tar.xz", tree)):
+            payload = value if isinstance(value, bytes) else compressed_tar(value, name.endswith(".xz"))
             package.write(ar_header(name, len(payload)))
             package.write(payload)
             if len(payload) % 2:
@@ -111,7 +91,7 @@ def write_deb(path, control, tree):
 
 
 def verify_tar(payload, tree):
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:*") as tar:
         for info, (name, entry) in zip(tar, tree.items(), strict=True):
             require(info.name == "./" + name and info.uid == info.gid == 0 and
                     info.mode == stat.S_IMODE(entry.mode), f"Metadata mismatch at {name}")
@@ -126,7 +106,7 @@ def verify_tar(payload, tree):
 def verify_deb(path, control, tree):
     with path.open("rb") as package:
         require(package.read(8) == b"!<arch>\n", "Missing ar header")
-        for name, expected in (("debian-binary", None), ("control.tar.gz", control), ("data.tar.gz", tree)):
+        for name, expected in (("debian-binary", None), ("control.tar.gz", control), ("data.tar.xz", tree)):
             header = package.read(60)
             size = int(header[48:58])
             require(header == ar_header(name, size), f"Malformed {name}")

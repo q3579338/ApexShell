@@ -12,9 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import electron
+import mac_installer as mac
 import package
 import xray
-from formats import EXEC, Entry, directory_tree, verify_deb, verify_zip, write_deb, write_zip
+from formats import EXEC, Entry, directory_tree, verify_deb, write_deb
 
 
 class PackageTests(unittest.TestCase):
@@ -31,18 +32,49 @@ class PackageTests(unittest.TestCase):
             "app/current": Entry(b"bridge", stat.S_IFLNK | 0o755),
             "app/legal/LICENSE": Entry(b"license"),
         })
-        for write, check, args in [
-            (write_zip, verify_zip, (tree,)),
-            (write_deb, verify_deb, (package.deb_control(tree, "linux-x64", "1.0.0-preview.2"), tree)),
-        ]:
-            a, b = (self.root / (write.__name__ + i) for i in ("a", "b"))
-            write(a, *args)
-            check(a, *args)
-            write(b, *args)
-            self.assertEqual(a.read_bytes(), b.read_bytes())
-            wrong = dict(tree, **{"app/bridge": Entry(b"fixture")})
-            with self.assertRaises(ValueError):
-                check(a, *args[:-1], wrong)
+        control = package.deb_control(tree, "linux-x64", "1.0.0-preview.7")
+        a, b = self.root / "first.deb", self.root / "second.deb"
+        write_deb(a, control, tree)
+        verify_deb(a, control, tree)
+        write_deb(b, control, tree)
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+        self.assertIn(b"data.tar.xz", a.read_bytes())
+        with self.assertRaises(ValueError):
+            verify_deb(a, control, dict(tree, **{"app/bridge": Entry(b"fixture")}))
+
+    def test_installers(self):
+        folder = "ApexShell.app/Contents/"
+        metadata = dict(CFBundleIdentifier=package.BUNDLE_ID, CFBundleVersion="1.0.0b7",
+                        CFBundleShortVersionString="1.0.0", LSMinimumSystemVersion="13.0")
+        tree = directory_tree({
+            folder + "Info.plist": Entry(plistlib.dumps(metadata)),
+            folder + "MacOS/ApexShell": Entry(b"fixture", EXEC),
+            folder + "Frameworks/A": Entry(b"../MacOS/ApexShell", stat.S_IFLNK | 0o777),
+            folder + "Resources/test": Entry(b"compressible" * 8192),
+        })
+        first, second = self.root / "one.pkg", self.root / "two.pkg"
+        mac.installer(first, tree, "osx-arm64")
+        mac.installer(first, tree, "osx-arm64", True)
+        mac.installer(second, tree, "osx-arm64")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        with self.assertRaises(ValueError):
+            mac.installer(first, tree, "osx-x64", True)
+        with self.assertRaises(ValueError):
+            mac.installer(first, dict(tree, **{folder + "Resources/test": Entry(b"bad")}), "osx-arm64", True)
+        broken = first.read_bytes()
+        first.write_bytes(broken[:-1] + bytes([broken[-1] ^ 1]))
+        with self.assertRaises(ValueError):
+            mac.installer(first, tree, "osx-arm64", True)
+        for name, entry in (("install.sh", Entry()), (folder + "outside", Entry(b"../../../etc", stat.S_IFLNK | 0o777))):
+            with self.assertRaises(ValueError), tempfile.TemporaryDirectory(dir=self.root) as work:
+                mac.write_cpio(Path(work) / "bad", {name:entry})
+
+    def test_mac_upgrade_sequence(self):
+        versions = ["1.0.0-preview.7", "1.0.0-preview.10", "1.0.0", "1.0.1-preview.1", "1.1.0"]
+        numbers = [(1, 0, 0)] + [tuple(map(int, package.mac_build_number(v).split("."))) for v in versions]
+        self.assertTrue(all(a < b for a, b in zip(numbers, numbers[1:])))
+        with self.assertRaises(ValueError):
+            package.mac_build_number("1.0.0-preview.99")
 
     def test_plist_paths(self):
         for target in ("Electron.app", "Electron.app/Contents/Frameworks/Electron Helper (Renderer).app"):
@@ -52,7 +84,7 @@ class PackageTests(unittest.TestCase):
             product = metadata["CFBundleExecutable"]
             self.assertTrue(plist_path.endswith(product + ".app/Contents/Info.plist"))
             self.assertTrue(metadata["CFBundleIdentifier"].startswith(package.BUNDLE_ID))
-            self.assertEqual(metadata["CFBundleVersion"], "1.0.0")
+            self.assertEqual(metadata["CFBundleVersion"], "100.0.2")
 
     @unittest.skipUnless((electron.CACHE / "SHASUMS256.txt").is_file(), "prepare Electron first")
     def test_electron_layouts(self):
@@ -60,6 +92,11 @@ class PackageTests(unittest.TestCase):
             with self.subTest(rid=rid):
                 tree = directory_tree(package.electron_tree(source, rid, "1.0.0-preview.2"))
                 self.assertFalse(any(n.endswith("default_app.asar") for n in tree))
+                packs = [n for n in tree if n.endswith("/locale.pak") or "/locales/" in n]
+                for required in (("en.lproj", "zh_CN.lproj", "zh_TW.lproj") if rid.startswith("osx-")
+                                 else ("en-US.pak", "zh-CN.pak", "zh-TW.pak")):
+                    self.assertTrue(any(required in n for n in packs))
+                self.assertFalse(any("/fr." in n or "/de." in n for n in packs))
                 links = {n: posixpath.normpath(posixpath.join(posixpath.dirname(n), e.data.decode())).lstrip("/")
                          for n, e in tree.items() if stat.S_ISLNK(e.mode)}
                 for target in links.values():
@@ -71,7 +108,7 @@ class PackageTests(unittest.TestCase):
                     self.assertIn(target, tree)
                     self.assertNotIn(target, links)
                 if rid.startswith("osx-"):
-                    self.assertEqual({n for n in tree if "/" not in n}, {"ApexShell.app", "sign-local.sh"})
+                    self.assertEqual({n for n in tree if "/" not in n}, {"ApexShell.app"})
                     identifiers = set()
                     for name, entry in tree.items():
                         if name.endswith(".app/Contents/Info.plist"):

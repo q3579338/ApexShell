@@ -1,12 +1,15 @@
 # ApexShell 跨平台预览版打包
 
-在仓库根目录运行，使用 Python 3.11 或更高版本与 Pillow。准备发布目录还需 Node.js、npm 和 .NET 10 SDK。已采用 Python 3.13.1 和 Pillow 12.3.0 验证归档流程。
+在仓库根目录运行。准备应用需要 Python 3.11 以上、Pillow、Node.js、npm 和 .NET 10 SDK。生成及复核 PKG 另需 Go 1.27.1 以上、锁定版本的 Go 模块和 rcodesign 0.29.0。已在 Windows x64 用 Go 1.27.5 测试。安装 ApexShell 的用户不需要这些构建工具。
 
 ```powershell
 python -B tools/build-portable.py
 python -B tools/PortablePackage/electron.py
 python -B tools/PortablePackage/xray.py
+python -B tools/PortablePackage/mac_sign.py --fetch-signer
+go -C tools/PortablePackage/macpkg mod download
 python -B tools/PortablePackage/test_package.py -v
+python -B tools/PortablePackage/test_mac_sign.py -v
 python -B tools/PortablePackage/package.py
 python -B tools/PortablePackage/package.py --verify-only
 ```
@@ -24,18 +27,24 @@ python -B tools/PortablePackage/package.py --verify-only
 - `artifacts/portable-publish/app/` 包含 `package.json`、主进程、预加载脚本、界面、`icon.png`、`vendor/` 和 `licenses/`。依赖许可随桌面文件保留。
 - `artifacts/portable-publish/<rid>/` 包含 .NET 自包含发布的 `ApexShell.Bridge`、运行时与程序集。四个 RID 为 `osx-arm64`、`osx-x64`、`linux-arm64`、`linux-x64`。
 - 打包只读取指定发布目录、已核验的 Electron 与 Xray 缓存、`LICENSE`、`src/App/Assets/workbench.ico` 和打包工具自带文件。禁止使用运行过的工作区作为发布目录。遇到链接、测试文件、未知文件或架构不符时停止。
-- 四包及 `SHA256SUMS` 放入 `artifacts/portable-package/dist/`。每版另存 `SHA256SUMS-<版本>`。再次构建会替换该目录内同名输出。固定归档时间、排序、权限和压缩参数，重建时保持输入字节、Python、Pillow 和 zlib 版本相同。
-- 构建与 `--verify-only` 都逐项核验归档路径、字节和 Unix 模式。该验证不运行桌面应用、安装程序或签名工具。
+- 四包及 `SHA256SUMS` 放入 `artifacts/portable-package/dist/`。每版另存 `SHA256SUMS-<版本>`。再次构建会替换该目录内同名输出。固定归档时间、排序、权限和压缩参数，重建时保持输入字节、Python、Pillow、liblzma、Go 和签名工具版本相同。
+- 构建与 `--verify-only` 都逐项核验归档路径、字节和 Unix 模式。验证会在临时目录重建签名和安装清单，不运行桌面应用、安装程序或远程桌面客户端。默认串行，内存充足时可加 `--jobs 2` 或 `--jobs 4`。仅生成一个架构可加 `--rid osx-arm64` 等选项，输出在独立的同名子目录。复核时加上相同的架构和变体参数。
 
 ## macOS
 
-按 [Electron 手动打包规范](https://www.electronjs.org/docs/latest/tutorial/application-distribution) 保留 Framework 和链接，重命名应用、四个 Helper 与各自的可执行文件。请用 macOS 归档实用工具完整解压对应的 `.app.zip`，保留符号链接和执行权限。
+使用 [Electron 手动打包规范](https://www.electronjs.org/docs/latest/tutorial/application-distribution) 组装应用，保留框架链接、可执行模式和中英文语言资源。输出 `darwin-arm64.pkg`、`darwin-x64.pkg`。安装器按芯片区分，目标为 `/Applications/ApexShell.app`，不带安装脚本。短版本为 1.0.0，preview.7 的数字构建号为 100.0.7，便于覆盖早期短版本同为 1.0.0 的预览版。
 
 Electron 45.7.0 的应用清单声明最低 macOS 13.0。建议在 [微软支持 .NET 10 的 macOS 版本](https://learn.microsoft.com/en-us/dotnet/core/install/macos) 上运行，当前为 macOS 14 及以上。声明的系统版本不代表已通过对应系统的真机验证。
 
-预览版没有 Apple Developer ID 签名和公证，系统可能阻止打开。对自行构建且已核对来源的本地开发副本，可在 Mac 的解压目录运行 `/bin/sh ./sign-local.sh` 完成本地 ad-hoc 签名和校验。脚本仅对旁边的 `ApexShell.app` 操作，不修改系统安全策略。它也检查 `Contents/Resources/bridge/xray`，保留有效签名，必要时重新签名。本地重签可能改变文件摘要，请在签名前核对原始包。此步骤不能代替 [正式签名和公证](https://www.electronjs.org/docs/latest/tutorial/code-signing)。
+准备阶段从 [rcodesign 官方发布页](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) 获取构建机对应文件，检查归档和可执行文件的 SHA-256。打包时在临时目录从内到外为应用作 ad hoc 签名，验证 Mach-O 代码页、资源和嵌套签名。在 Mac 构建时另用系统 codesign 复核。PKG 本身未经 Developer ID Installer 签名，应用及安装包也未经 Apple 公证，系统可能拦截。面向公众分发前还应在 Mac 完成[正式签名和公证](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)并实测安装、覆盖升级和启动。
+
+安装器使用 [go-macos-pkg](https://github.com/deploymenttheory/go-macos-pkg) 生成 BOM 和 XAR。安装内容是分块 XZ 压缩的 cpio，打包及复核逐块对照原始内容，检查架构、目标目录、校验值、链接和权限。可在 Mac 另用 `pkgutil --payload-files 包路径`、`pkgutil --expand-full 包路径 新目录` 检查。之前的 `sign-local.sh` 只适用于旧 ZIP 的本地副本。
+
+标准 PKG 支持已安装的 FreeRDP 3 客户端。Mac 内置版本另需原生 SDL 构建及许可。参见 [FreeRDP 准备步骤](FREERDP.md)。
 
 ## Ubuntu 与 Debian
+
+通用包和内置版均使用 `data.tar.xz`。另有按发行版区分的 [FreeRDP 构建和验证步骤](FREERDP.md)。内置版在 `dist/ubuntu2404/`、`dist/ubuntu2604/`、`dist/debian13/` 单独存放。主包不会自动下载远程桌面组件。
 
 Linux 包内的架构为 `amd64` 或 `arm64`，入口位于 `/opt/apexshell/apexshell`，另提供桌面菜单和 `/usr/bin/apexshell` 链接。用 `dpkg-deb --info <包路径>`、`dpkg-deb --contents <包路径>` 可在目标系统检查包结构。依赖包括桌面运行库和 .NET 所需的 [Ubuntu](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install) 或 [Debian](https://learn.microsoft.com/en-us/dotnet/core/install/linux-debian) 原生库。
 
@@ -69,6 +78,7 @@ python -B tests/PortableWorkspace/legacy_roundtrip.py dotnet src/Bridge/bin/Rele
 
 ```sh
 python -B tests/PortableSessions/language.py /path/to/chrome-headless-shell
+python -B tests/PortableSessions/memory7.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/directory6.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/commands6.py /path/to/chrome-headless-shell
 python -B tests/PortableSessions/file6.py /path/to/chrome-headless-shell
@@ -81,18 +91,18 @@ node tests/PortableDesktop/input5.cjs
 node tests/PortableDesktop/native5.cjs
 ```
 
-新增的四个无头检查分别覆盖连接和回收站、命令参数与回显、文件编辑与多选、监控与 Ping。隔离桌面测试还会检查真实窗口之间的连接剪贴板、语言切换、延迟回显刷新和重连 SFTP 前后的 SSH 会话标识。
+无头测试覆盖连接和回收站、命令参数与回显、文件编辑与多选、监控与 Ping。`memory7.py` 额外检查两种窗口尺寸下的终端休眠、字符宽度、搜索、滚动环覆盖及回滚上限。后台压缩适配锁定的 xterm 6.0.0，识别不到预期结构时保留原始行。隔离桌面测试还会检查真实窗口之间的连接剪贴板、语言切换、延迟回显刷新和重连 SFTP 前后的 SSH 会话标识。
 
 `resume.py` 使用回环 SFTP 检查重启续传、文件变化及连接身份不匹配。输入测试覆盖历史草稿和补全。`native5.cjs` 用模拟的系统接口检查本机设置、CSV 和外部编辑器交接。独立窗口、拆出合回及跨窗上传由下方 Electron 检查覆盖。此处的模拟测试不能代替 macOS 和 Linux 桌面实测。
 
 ### 验证目标平台的后端
 
-在目标平台运行同一回环测试，改用对应的可执行文件。Mac 示例假定应用已解压到当前目录，Linux 示例使用已安装的程序。运行该测试不会打开图形窗口。
+在目标平台运行同一回环测试，改用对应的可执行文件。Mac 示例使用已安装的程序，Linux 示例使用已安装的程序。运行该测试不会打开图形窗口。
 
 ```sh
 # macOS
-python3 -B tests/PortableSessions/loopback.py ./ApexShell.app/Contents/Resources/bridge/ApexShell.Bridge
-python3 -B tests/PortableSessions/routes.py ./ApexShell.app/Contents/Resources/bridge/ApexShell.Bridge
+python3 -B tests/PortableSessions/loopback.py /Applications/ApexShell.app/Contents/Resources/bridge/ApexShell.Bridge
+python3 -B tests/PortableSessions/routes.py /Applications/ApexShell.app/Contents/Resources/bridge/ApexShell.Bridge
 # Ubuntu / Debian
 python3 -B tests/PortableSessions/loopback.py /opt/apexshell/resources/bridge/ApexShell.Bridge
 python3 -B tests/PortableSessions/routes.py /opt/apexshell/resources/bridge/ApexShell.Bridge

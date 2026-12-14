@@ -1,29 +1,31 @@
 # ApexShell 1.0 桌面预览版
 
-**1.0.0-preview.6** 面向 macOS、Ubuntu 和 Debian 的桌面用户。Windows 继续使用 [0.8.0](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)。三端共用加密的 `.apexbak` 工作区备份，适合自己在电脑之间手动迁移。无需注册账号，也不需要在 VPS 上安装代理程序。
+**1.0.0-preview.7** 面向 macOS、Ubuntu 和 Debian 的桌面用户。Windows 继续使用 [0.8.0](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)。三端共用加密的 `.apexbak` 工作区备份，适合自己在电脑之间手动迁移。无需注册账号，也不需要在 VPS 上安装代理程序。
 
 ### 这次补了什么
 
-这一版可以跨窗口剪切或复制整个连接分组，在回收站里搜索子连接，按最近访问时间排序。双击 SFTP 文件可以直接编辑。群发后如果还有输出，点“刷新回显”就能继续看，不必重复执行。详见[对照 Windows 0.8 的功能清单](desktop-parity.md)。
+Mac 版改用 PKG，双击安装到“应用程序”。Ubuntu 24.04、Ubuntu 26.04 和 Debian 13 可选内置 FreeRDP 的安装包。多开终端时，后台标签按需加载界面，休眠时压缩历史行，原有回滚行数设置继续生效。详见[对照 Windows 0.8 的功能清单](desktop-parity.md)。
 
 ## 选择安装包
 
 | 电脑 | 文件名结尾 |
 | --- | --- |
-| Mac，Apple 芯片 | `darwin-arm64.app.zip` |
-| Mac，Intel 处理器 | `darwin-x64.app.zip` |
+| Mac，Apple 芯片 | `darwin-arm64.pkg` |
+| Mac，Intel 处理器 | `darwin-x64.pkg` |
 | Ubuntu / Debian，Intel 或 AMD 64 位 | `linux-x64.deb` |
 | Ubuntu / Debian，ARM 64 位 | `linux-arm64.deb` |
 
 安装包内置 Electron、.NET 10 和对应平台的 Xray，使用 VLESS 无需另选内核。构建后可在 `artifacts/portable-package/dist/` 找到对应文件和 `SHA256SUMS`。预览版在 Windows 上交叉构建，已检查文件内容及权限，尚未在 Mac、Ubuntu 或 Debian 上安装和启动。
 
-**macOS** 建议用 macOS 14 或更新版本。用系统的归档实用工具完整解压，保留应用包里的链接及权限。预览版未经 Apple Developer ID 签名和公证，系统可能拦截。自行构建时的本地签名步骤见[打包说明](../tools/PortablePackage/README.md#macos)。
+**macOS**　建议使用 macOS 14 或更新版本。退出旧版后，双击与你的芯片对应的 PKG。安装位置为 `/Applications/ApexShell.app`。如果旧版解压在其他目录，安装后请从“应用程序”启动，在“关于 ApexShell”确认版本。安装包不带个人工作区。预览版只有应用本地测试签名，PKG 未经 Developer ID 签名或 Apple 公证，系统可能拦截。参见[打包说明](../tools/PortablePackage/README.md#macos)。
 
 **Ubuntu / Debian** 需要图形桌面。在下载目录运行 `dpkg --print-architecture`。输出 `amd64` 时安装 x64 包，输出 `arm64` 时安装 ARM64 包。以下命令安装 x64 包。
 
 ```sh
-sudo apt install ./ApexShell-1.0.0-preview.6-linux-x64.deb
+sudo apt install ./ApexShell-1.0.0-preview.7-linux-x64.deb
 ```
+
+需要内置 FreeRDP 时，在 `dist/` 下选择与系统版本对应的 `ubuntu2404/`、`ubuntu2604/` 或 `debian13/`，按同样方式安装其中的 `-freerdp.deb`。例如 Ubuntu 24.04 的 Intel 或 AMD 64 位系统用 `ApexShell-1.0.0-preview.7-linux-x64-ubuntu2404-freerdp.deb`。通用包和内置版二选一。内置版仍需要 X11 或 XWayland 和对应发行版的运行库，安装时由 APT 处理依赖。
 
 安装后在应用菜单打开 ApexShell。客户端以普通用户身份运行。Linux 安装脚本按需处理该应用的 AppArmor 配置，详情见[打包说明](../tools/PortablePackage/README.md#ubuntu-与-debian)。
 
@@ -87,7 +89,9 @@ sudo apt install ./ApexShell-1.0.0-preview.6-linux-x64.deb
 
 **远程桌面**　双击连接时用系统关联的 RDP 客户端，登录凭据在该客户端处理。使用 VLESS 时需要在外部客户端输入或选择凭据。每个连接都有独立的本机端口，客户端可能显示 127.0.0.1。请核对服务器身份，保持 ApexShell 运行。右上角 **RDP 代理** 可停止指定转发。“客户端已接入”只表示本机客户端接入代理。未接入客户端的代理约 3 分钟后自动停止。 在连接设置里可以选择 15 种常用分辨率或自定义宽高。最终显示效果取决于外部客户端。
 
-**用工作区密码直连**　如果已保存密码，右键直连的 RDP 连接，选择 **用工作区密码连接…**。需要本机有 FreeRDP 3，服务器证书须受信任。确认后通过标准输入交给客户端，密码不写入命令行或 `.rdp` 文件。此操作不适用于代理连接。
+**用 FreeRDP 直连**　先在连接中填写用户名。双击 RDP 连接后可选默认客户端，检测到 FreeRDP 时还可以选 **内置 FreeRDP** 或 **FreeRDP**。也可从右键菜单进入。确认后使用已保存的工作区密码，未保存时可以只输入本次密码。仅接受受信任的服务器证书，密码通过标准输入交给客户端。使用代理时只提供默认客户端，由它处理登录。
+
+当前 Mac PKG 和通用 Linux DEB 使用电脑上已安装的 FreeRDP 3。Mac 会检查 Homebrew 常用路径下的 SDL 客户端。需要在 Mac 构建内置版时，参见[原生组件准备与验证](../tools/PortablePackage/FREERDP.md)。
 
 ## SSH 隧道
 
@@ -127,6 +131,8 @@ sudo apt install ./ApexShell-1.0.0-preview.6-linux-x64.deb
 ## 窗口、命令与监控
 
 **窗口和分屏**　`Ctrl+Shift+N` 打开新窗口，共用连接、节点、密钥和设置。拖动标签排序，拖出窗口或右键 **移至新窗口** 拆出。右键 **移回原窗口** 可合回。若独立窗口只剩刚拆出的标签，原窗口仍在时关闭独立窗口也可合回。移动时保留在线会话，按设置最多带走 50,000 行回滚。移窗前需先处理未完成的传输。两个标签可选 **左右分屏** 或 **上下分屏**。点击任一侧切换输入目标，拖动分隔线调比例，双击恢复均分。 在标签栏上滚动鼠标滚轮切换标签，点中键关闭。
+
+**后台终端**　切换到其他标签后，隐藏的终端约 5 秒后暂停绘制，仍会接收输出。选菜单里的 **休眠后台终端** 可立即执行。已有历史行在后台按需压缩，切回、搜索和移窗时仍能读取。长行、颜色频繁变化的内容可能节省较少，持续输出时的峰值也可能高于空闲时。
 
 **跨窗口搜索**　在工作区菜单或终端右键中选择 **跨窗口搜索**，也可按 `Ctrl+Shift+S` 或 `⌘⇧F`。输入文字后按回车，点击结果跳转到匹配行。休眠的后台标签仍能被搜索到。 结果高亮匹配文字，按上下键移动，按回车跳转。每个标签取最近 25 条，总计最多 2,500 条，每页 80 条。
 

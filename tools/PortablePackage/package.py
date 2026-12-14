@@ -1,6 +1,7 @@
 """Build or statically verify the four ApexShell desktop preview packages."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -8,13 +9,16 @@ import plistlib
 import re
 import stat
 import tempfile
+
+import freerdp
+from mac_installer import installer
 import zipfile
 from pathlib import Path, PurePosixPath
 
 from PIL import Image
 
 from electron import OUT, ROOT, TARGETS, VERSION, archives, digest
-from formats import EXEC, Entry, check_native, directory_tree, require, verify_deb, verify_zip, write_deb, write_zip
+from formats import EXEC, Entry, check_native, directory_tree, require, verify_deb, write_deb
 from xray import payload as xray_payload
 
 
@@ -98,7 +102,7 @@ def app_inputs():
     require(re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version), "Invalid version")
     require({"main.cjs", "bridge.cjs", "preload.cjs", "index.html", "icon.png", "app.js", "interface.js",
              "batch.js", "desktop-tools.js", "native-tools.cjs", "native-language.cjs", "pathsync.js", "network.js", "nodes.js", "workspace.js", "sessions.js", "files.js", "desktop.css",
-             "commands.js", "commands6.css", "columns.js", "directory.js", "directory.css", "tabs.js", "filetools.js", "filetools.css", "ping.js", "ping.css",
+             "commands.js", "commands6.css", "columns.js", "directory.js", "directory.css", "scrollback.js", "tabs.js", "filetools.js", "filetools.css", "ping.js", "ping.css",
              "workbench.css", "metrics.js", "metrics.css", "language.js", "language.css", "layout.js", "search.js",
              "tray.cjs", "highlight.js", "appearance.cjs", "appearance.js", "options.js", "imports.js", "imports.css", "zmodem.js", "vendor/addon-search.js",
              "vendor/addon-serialize.js", "licenses/addon-serialize.txt", "licenses/addon-search.txt"} <= files.keys()
@@ -131,6 +135,14 @@ def mac_name(name):
     return name
 
 
+def mac_build_number(version):
+    # ZIP previews up to preview.6 all used 1.0.0, including development builds.
+    # Keep installer receipts increasing without changing the public short version.
+    parts = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{1,2})(?:-preview\.(\d{1,2}))?", version)
+    require(parts and parts[4] != "99", f"Unsupported Mac build version {version}")
+    return f"{int(parts[1])*100+int(parts[2])}.{int(parts[3])}.{int(parts[4] or 99)}"
+
+
 def mac_plist(name, data, version):
     plist = plistlib.loads(data)
     product = PurePosixPath(name).parents[1].stem
@@ -146,8 +158,9 @@ def mac_plist(name, data, version):
         role = re.fullmatch(r"ApexShell Helper(?: \((\w+)\))?", product)
         require(role, f"Unknown Electron helper: {product}")
         suffix = ".helper" + ("." + role[1].lower() if role[1] else "")
+    build = mac_build_number(version)
     plist.update(CFBundleName=product, CFBundleExecutable=product, CFBundleDisplayName=product,
-                 CFBundleIdentifier=BUNDLE_ID + suffix, CFBundleVersion=version.split("-")[0],
+                 CFBundleIdentifier=BUNDLE_ID + suffix, CFBundleVersion=build,
                  CFBundleShortVersionString=version.split("-")[0])
     return plistlib.dumps(plist)
 
@@ -161,6 +174,11 @@ def electron_tree(source, rid, version):
             name = info.filename.rstrip("/")
             if name in ("resources/default_app.asar", "Electron.app/Contents/Resources/default_app.asar",
                         "Electron.app/Contents/Resources/electron.icns"):
+                continue
+            # Keep every variant of the three UI languages, including Chromium's
+            # grammatical-gender subresources. Never drop the en-US fallback.
+            locale = re.search(r"/([^/]+)\.lproj(?:/|$)", name) if mac else re.fullmatch(r"locales/(.+)\.pak", name)
+            if locale and not re.fullmatch(r"(?:en(?:[-_](?:US|GB))?|zh[-_](?:CN|TW))(?:_(?:NEUTER|MASCULINE|FEMININE))?", locale[1]):
                 continue
             data = archive.read(info)
             mode = info.external_attr >> 16
@@ -182,7 +200,6 @@ def electron_tree(source, rid, version):
         require(sum(n.endswith(".app/Contents/Info.plist") for n in files) == 5, "Missing helper")
         require(files[MAC + "/MacOS/ApexShell"].mode == EXEC, "Missing macOS executable")
         files[MAC + "/Resources/ApexShell.icns"] = icon("ICNS")
-        files["sign-local.sh"] = Entry(asset("sign-local.sh"), EXEC)
     else:
         require(files[LINUX + "/apexshell"].mode == files[LINUX + "/chrome-sandbox"].mode == EXEC,
                 "Invalid Linux executable modes")
@@ -200,19 +217,21 @@ def electron_tree(source, rid, version):
     return files
 
 
-def deb_control(tree, rid, version):
+def deb_control(tree, rid, version, flavor=None):
+    dependency = DEPENDS + (", " + freerdp.depends(rid, flavor) if flavor else "")
+    suggested = "" if flavor else "\nSuggests: freerdp3-x11 | freerdp-x11"
     architecture = {"linux-x64": "amd64", "linux-arm64": "arm64"}[rid]
     installed = sum(max(1, (len(item.data) + 1023) // 1024) for item in tree.values())
     text = f"""Package: apexshell
-Version: {version.replace('-', '~')}
+Version: {version.replace('-', '~')}{'+' + flavor + '.freerdp' if flavor else ''}
 Architecture: {architecture}
 Section: net
 Priority: optional
 Maintainer: q3579338 <q3579338@users.noreply.github.com>
 Homepage: https://github.com/q3579338/ApexShell
 Installed-Size: {installed}
-Depends: {DEPENDS}
-Recommends: fonts-noto-cjk
+Depends: {dependency}
+Recommends: fonts-noto-cjk{suggested}
 Description: ApexShell SSH and SFTP desktop client
  Graphical SSH terminal and SFTP file manager with local workspaces.
 """
@@ -222,7 +241,7 @@ Description: ApexShell SSH and SFTP desktop client
             "postinst": Entry(asset("postinst"), EXEC), "prerm": Entry(asset("prerm"), EXEC)}
 
 
-def package(rid, source, app, version, output, verify_only):
+def package(rid, source, app, version, output, verify_only, flavor=None, mac_root=None):
     mac = rid.startswith("osx-")
     xray = xray_payload(rid)
     bridge = bridge_inputs(rid, version)
@@ -231,20 +250,27 @@ def package(rid, source, app, version, output, verify_only):
     for subdir, payload in (("app", app), ("bridge", bridge)):
         for name, entry in payload.items():
             files[f"{resources}/{subdir}/{name}"] = entry
+    rdp = (freerdp.mac_payload(rid, mac_root) if mac_root else
+           freerdp.payload(rid, flavor) if flavor else {})
+    for name, entry in rdp.items():
+        path = f"{resources}/{name}"
+        require(path not in files and (name.startswith("bridge/freerdp/") or
+                name.startswith("licenses/freerdp/")), f"Invalid FreeRDP entry {name}")
+        files[path] = entry
     for name, entry in xray.items():
         path = f"{resources}/{name}"
         require(path not in files, f"Duplicate Xray entry {path}")
         files[path] = entry
     files[f"{resources}/licenses/ApexShell-LICENSE"] = Entry((ROOT / "LICENSE").read_bytes())
     tree = directory_tree(files)
-    suffix = ".app.zip" if mac else ".deb"
+    suffix = ("-" + flavor if flavor else "") + ("-freerdp" if rdp else "") + (".pkg" if mac else ".deb")
     path = output / f"ApexShell-{version}-{rid.replace('osx-', 'darwin-')}{suffix}"
     if mac:
-        if not verify_only:
-            write_zip(path, tree)
-        verify_zip(path, tree)
+        import mac_sign
+        tree = mac_sign.signed(tree)
+        installer(path, tree, rid, verify_only)
     else:
-        control = deb_control(tree, rid, version)
+        control = deb_control(tree, rid, version, flavor)
         if not verify_only:
             write_deb(path, control, tree)
         verify_deb(path, control, tree)
@@ -256,14 +282,31 @@ def package(rid, source, app, version, output, verify_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-only", action="store_true", help="compare packages against all inputs")
+    parser.add_argument("--rid", choices=TARGETS, help="only this platform, stored in a separate directory")
+    parser.add_argument("--jobs", type=int, default=1, choices=range(1, 5), help="concurrent archives (more RAM)")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--freerdp", choices=freerdp.FLAVORS, help="Linux-only, distro-specific FreeRDP packages")
+    variants.add_argument("--freerdp-root", type=Path, help="macOS-only, verified native FreeRDP tree")
     args = parser.parse_args()
     app, version = app_inputs()
-    sources = archives(TARGETS)
-    require(DIST.resolve() == DIST, "Linked output directory")
+    prefix = "linux-" if args.freerdp else "osx-" if args.freerdp_root else ""
+    targets = [rid for rid in TARGETS if rid.startswith(prefix)]
+    if args.rid:
+        if args.rid not in targets:
+            parser.error("Selected RID does not match the requested FreeRDP variant")
+        targets = [args.rid]
+    sources = archives(targets)
+    dist = DIST / (args.freerdp or ("mac-freerdp" if args.freerdp_root else ""))
+    if args.rid:
+        dist = dist / args.rid
+    require(dist.resolve() == dist, "Linked output directory")
     with tempfile.TemporaryDirectory(dir=OUT) as temp:
-        output = DIST if args.verify_only else Path(temp)
-        hashes = "".join(package(rid, source, app, version, output, args.verify_only)
-                         for rid, source in sources.items())
+        output = dist if args.verify_only else Path(temp)
+        def process(rid):
+            return package(rid, sources[rid], app, version, output, args.verify_only, args.freerdp, args.freerdp_root)
+
+        with ThreadPoolExecutor(args.jobs) as pool:
+            hashes = "".join(pool.map(process, targets))
         sums = output / "SHA256SUMS"
         versioned = output / ("SHA256SUMS-" + version)
         if args.verify_only:
@@ -272,9 +315,9 @@ def main():
         else:
             sums.write_bytes(hashes.encode())
             versioned.write_bytes(hashes.encode())
-            DIST.mkdir(exist_ok=True)
+            dist.mkdir(exist_ok=True, parents=True)
             for path in sorted(output.iterdir()):
-                path.replace(DIST / path.name)
+                path.replace(dist / path.name)
 
 
 if __name__ == "__main__":

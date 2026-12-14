@@ -225,9 +225,9 @@ async function serverEditor(s={},groupId=app.group,tab=0){
   const full=check("全屏",s.rdpDisplay?.fullScreen);
   const rdp=displayPresets(width,height),credentials=label("认证方式",auth);
   const pw=label("登录密码",password);
-  const prompt=paragraph(tr("双击用默认客户端。已存密码的直连可右键选用 FreeRDP 3。通过代理连接时需在客户端输入密码。",
-    "Double-click for your default client. Direct connections can use saved passwords via FreeRDP 3 from the context menu. Proxies require a password prompt.",
-    "按兩下使用預設用戶端。已存密碼的直連可按右鍵選用 FreeRDP 3。代理連線須在用戶端輸入密碼。"));
+  const prompt=paragraph(tr("双击用默认客户端。直连时可选 FreeRDP 3，支持工作区密码。通过代理连接时需在客户端输入密码。",
+    "Double-click for your default client. Choose FreeRDP 3 for direct connections with a saved or one-time password. Proxies require a password prompt.",
+    "按兩下使用預設用戶端。直連時可選 FreeRDP 3，支援工作區密碼。代理連線須在用戶端輸入密碼。"));
   const reminder=paragraph("更改主机、端口、用户名或认证方式后，不会沿用旧密码。");
   const keyInfo=paragraph("需要新私钥时，请先从左下角的钥匙按钮导入。");
   const encodingNames=new Set(["utf-8","gb2312","gb18030","big5","shift_jis","iso-8859-1",s.encoding||"utf-8"]);
@@ -257,8 +257,9 @@ async function serverEditor(s={},groupId=app.group,tab=0){
 }
 function serverMenu(e,s){
   const items=[[s.protocol==="rdp"?"rdp":"terminal","打开连接",()=>connect(s)]];
-  if(s.protocol==="rdp"&&s.hasPassword&&!s.requiresProxy&&(!s.route||s.route==="direct"))
-    items.push(["key",tr("用工作区密码连接…","Connect with saved password…","用工作區密碼連線…"),()=>openSavedDesktop(verifiedServer(s))]);
+  if(s.protocol==="rdp"&&!s.requiresProxy&&(!s.route||s.route==="direct"))
+    items.push(["key",s.hasPassword?tr("FreeRDP · 用工作区密码连接…","FreeRDP · Use saved password…","FreeRDP · 用工作區密碼連線…"):
+      tr("用 FreeRDP 连接…","Connect with FreeRDP…","用 FreeRDP 連線…"),()=>openFreeDesktop(verifiedServer(s))]);
   items.push(["edit","编辑连接",()=>serverEditor(s)],null,["network","代理服务器",()=>serverEditor(s,app.group,1)]);
   if(s.protocol==="ssh"&&s.authentication==="privateKey")items.push(["key",uiText("选择私钥…"),()=>chooseConnectionKey(s)]);
   items.push(["folder","移动到分组…",()=>chooseGroup([s])],["file","复制主机地址",()=>api("app.copy",{text:s.host})]);

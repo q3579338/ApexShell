@@ -148,7 +148,9 @@ function zoomTerminal(t,delta){
 }
 function closeFind(){
   if(!app.find)return;
-  app.find.t.search?.clearDecorations();
+  const {t}=app.find;
+  // Dispose the addon's line cache, listeners and pending highlight timeout.
+  t.search?.dispose();t.search=null;
   app.find.node.remove();app.find=null;
 }
 function terminalFind(t){

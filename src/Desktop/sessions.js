@@ -3,9 +3,9 @@ const currentTab=()=>app.tabs.get(app.active);
 const tabStatus={pending:"正在连接",closed:"已断开",connected:"已连接"};
 function renderTabs(){
   const nav=$("tabs"),active=app.active;
-  const add=(id,title,status)=>{
-    const tab=el("div","tab"+(active===id?" active":""),id?el("i","dot "+status):icon("grid"),el("span","truncate",title));
-    tab.role="tab";tab.tabIndex=0;tab.setAttribute("aria-selected",active===id);
+  const make=(id,title,status)=>{
+    const tab=el("div","tab",id?el("i","dot "+status):icon("grid"),el("span","truncate",title));
+    tab.role="tab";tab.tabIndex=0;
     tab.title=id?title+" · "+tabStatus[status]:title;
     tab.onclick=()=>{if(!id)app.group=null;activate(id);};
     tab.onkeydown=e=>{if(e.key==="Enter"&&e.target===tab) tab.click();};
@@ -15,10 +15,27 @@ function renderTabs(){
       tab.onauxclick=guard(e=>e.button===1&&closeTab(id));
       attachTabActions(tab,id);
     }
-    nav.append(tab);
+    return tab;
   };
-  nav.replaceChildren();add(null,"连接");
-  for(const t of app.tabs.values())add(t.id,t.server.name,t.stage);
+  // Switching focus should not allocate a fresh set of controls and handlers
+  // for every open session. Only replace renamed or reconnected tabs.
+  let index=0;
+  const place=(tab,id)=>{
+    const selected=active===id;
+    tab.classList.toggle("active",selected);tab.setAttribute("aria-selected",selected);
+    const current=nav.children[index++];
+    if(current!==tab)nav.insertBefore(tab,current||null);
+  };
+  place(nav.firstElementChild||make(null,"连接"),null);
+  for(const t of app.tabs.values()){
+    if(!t.tab||t.tabName!==t.server.name||t.tabStage!==t.stage){
+      t.tab?.remove();
+      t.tabName=t.server.name;t.tabStage=t.stage;
+      t.tab=make(t.id,t.tabName,t.tabStage);
+    }
+    place(t.tab,t.id);
+  }
+  while(nav.children.length>index)nav.lastElementChild.remove();
   nav.querySelector(".active")?.scrollIntoView({block:"nearest",inline:"nearest"});
   $("sessionCount").textContent=[...app.tabs.values()].filter(t=>t.stage==="connected").length+" 个在线会话";
   syncMonitorTabs();scheduleLayout();
@@ -35,6 +52,8 @@ function activate(id){
   if(id&&!app.tabs.has(id))return;
   if(id!==app.active){
     closeFind();leaveDirectorySync(currentTab());
+    // Hidden file rows and folder buttons own callbacks for the previous tab.
+    if(!id){$("entries").replaceChildren();$("fileTree").replaceChildren();}
     if(id&&app.splitPair&&!app.splitPair.includes(id)&&app.splitPair.every(k=>app.tabs.has(k))){
       const side=app.splitPair.indexOf(app.active);
       app.splitPair[side<0?0:side]=id;
@@ -63,6 +82,12 @@ function base64(text){
   let raw="";
   for(let i=0;i<data.length;i+=16384)raw+=String.fromCharCode(...data.subarray(i,i+16384));
   return btoa(raw);
+}
+function outputBytes(data){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(data);
+  const raw=atob(data),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
 }
 function send(t,text){
   if(t?.stage!=="connected"){notify("请选择已连接的 SSH 会话。");return;}
@@ -230,9 +255,19 @@ async function onBridge(message){
   if(message.event==="session.zmodem")return zModemEvent(t,message);
   const sessionId=t.id;
   if(message.event==="session.output"){
-    const bytes=Uint8Array.from(atob(message.data),c=>c.charCodeAt(0));
-    const parsed=beginShellOutput(t,bytes,message.seq);
-    t.term.write(bytes,()=>{parsed();api("session.ack",{sessionId,seq:message.seq}).catch(()=>{});});
+    const {seq}=message,bytes=outputBytes(message.data);
+    const parsed=beginShellOutput(t,bytes,seq);
+    // xterm keeps its largest UTF-32 parse buffer. Queue zero-copy slices
+    // at its initial size, with just one completion and ACK per bridge frame.
+    let offset=0;
+    while(bytes.length-offset>4096){
+      let end=offset+4096;
+      // Never introduce a split inside a UTF-8 code point. Bound the
+      // look-back even when the remote stream contains invalid bytes.
+      while(end>offset+4093&&(bytes[end]&0xc0)===0x80)end--;
+      t.term.write(bytes.subarray(offset,end));offset=end;
+    }
+    t.term.write(offset?bytes.subarray(offset):bytes,()=>{parsed();api("session.ack",{sessionId,seq}).catch(()=>{});});
   }else if(message.event==="session.closed")ended(t,message.error);
   else if(message.event==="session.hostKey"){
     const changed=!!message.previousFingerprint;
@@ -251,8 +286,25 @@ function createTerminal(server,id,batch=null,background=false){
   const fit=new FitAddon.FitAddon();term.loadAddon(fit);
   const t={id,server,batch,summary:connectionSummary(server),pane,term,fit,stage:"pending",dir:null,listed:null,snapshot:null};
   app.tabs.set(id,t);$("panes").append(pane);
-  term.open(pane);watchFileDirectory(t);
+  watchFileDirectory(t);
+  // A background connection can parse output without a DOM renderer.
+  // Color reports and palette changes require xterm's browser theme service.
+  if(background){
+    for(const osc of [4,10,11,12,104,110,111,112])term.parser.registerOscHandler(osc,()=>{
+      if(!term.element){
+        term.open(pane);
+        if(pane.classList.contains("sleeping"))term.element.remove();
+      }
+      return false;
+    });
+  }
   term.parser.registerOscHandler(52,()=>true);
+  term.onWriteParsed(()=>{
+    if(pane.classList.contains("sleeping")){
+      unmountTermView(t);
+      terminalHistory.schedule(t);
+    }
+  });
   installTerminalActions(t);
   term.onData(text=>{
     if(t.stage==="connected")send(t,text);

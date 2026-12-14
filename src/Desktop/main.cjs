@@ -18,7 +18,7 @@ const tray=require("./tray.cjs").createTrayController(require("electron"),path.j
 const page = pathToFileURL(path.join(__dirname,"index.html")).href;
 const repo = "https://github.com/q3579338/ApexShell";
 const methods = new Set([
-  "history.files","key.replace","sftp.queue","sftp.continue","sftp.discard","rdp.saved",
+  "history.files","key.replace","sftp.queue","sftp.continue","sftp.discard","rdp.saved","rdp.manual","rdp.client",
   "commandHistory.list","commandHistory.record","commandHistory.toggle","commandHistory.clear",
   "history.visit","history.list","history.clear","layout.load","workspace.password","workspace.state","workspace.create","workspace.unlock","workspace.lock","workspace.switch",
   "workspace.preview","workspace.restore","workspace.export","server.save","server.delete",

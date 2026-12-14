@@ -58,14 +58,26 @@ async function traceConnection(){
   }finally{if(waiting)await api("app.stopTrace",{sessionId}).catch(()=>{});}
 }
 
-async function openSavedDesktop(s){
-  const ok=await modal(tr("使用工作区密码","Use saved password","使用工作區密碼"),[
-    paragraph(s.name+"　"+s.username+"@"+endpoint(s),""),
-    paragraph(tr("将用本机的 FreeRDP 3 直接连接。仅接受受信任的服务器证书。普通双击仍会打开默认客户端。",
-      "Connect directly with local FreeRDP 3. Requires a trusted server certificate. Double-click still uses your default client.",
-      "將用本機的 FreeRDP 3 直接連線。僅接受受信任的伺服器憑證。一般雙擊仍會開啟預設用戶端。"))
-  ],uiText("连接"),()=>true,{safe:true});
-  if(ok)await api("rdp.saved",{serverId:s.id,expectedVersion:s.version,confirmed:true});
+async function openFreeDesktop(s,batch,client){
+  client??=await api("rdp.client");
+  if(!client.available)throw new Error(uiText("未找到 FreeRDP 3。可双击连接，使用默认的远程桌面客户端。"));
+  if(!s.username)throw new Error(tr("请先在连接设置里填写用户名。","Set a username in the connection first.","請先在連線設定中填寫使用者名稱。"));
+  const pwd=s.hasPassword?null:secret();
+  const title=client.bundled?tr("内置 FreeRDP","Bundled FreeRDP","內建 FreeRDP"):tr("本机 FreeRDP","Local FreeRDP","本機 FreeRDP");
+  try{
+    const ok=await modal(title,[
+      paragraph(s.name+"　"+s.username+"@"+endpoint(s),""),
+      pwd?label("登录密码",pwd):paragraph(tr("使用工作区中保存的密码。","Use the password saved in this workspace.","使用工作區中儲存的密碼。")),
+      paragraph(tr("只接受受信任的服务器证书。","Only trusted server certificates are accepted.","僅接受受信任的伺服器憑證。"))
+    ],uiText("连接"),()=>{
+      if(pwd&&!pwd.value)throw new Error(tr("请输入登录密码。","Enter your password.","請輸入登入密碼。"));
+      return true;
+    },{...batchPrompt(batch),safe:true});
+    if(!ok||batch?.cancelled)return;
+    await api(pwd?"rdp.manual":"rdp.saved",{serverId:verifiedServer(s).id,expectedVersion:s.version,
+      confirmed:true,...(pwd?{password:pwd.value}:{})});
+    rememberVisit(s);
+  }finally{if(pwd)pwd.value="";}
 }
 
 async function startTool(){

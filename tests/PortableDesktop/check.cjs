@@ -119,6 +119,26 @@ async function test(w){
   await modal("打开远程桌面");await ok();await closed();
   for(let i=0;i<40&&!rdp;i++)await pause(30);
   assert(rdp);log("PASS RDP local handoff stub without password");
+  assert.deepEqual(await ev("api('rdp.client')"),{available:false,bundled:false});
+  fakeDesktop=true;
+  await ev("void connect(app.state.servers.find(s=>s.protocol==='rdp'))");
+  await modal("打开远程桌面");
+  assert.equal(await ev("document.querySelector('#actions button:nth-child(2)').textContent"),"内置 FreeRDP");
+  await click("#actions button:nth-child(2)");await modal("内置 FreeRDP");
+  assert.equal(await ev("document.querySelector('#fields input[type=password]')===null"),true);
+  await ok();await closed();await pause(110);
+  assert.deepEqual(freeCalls,["rdp.saved"]);
+  await ev("void openFreeDesktop({...app.state.servers.find(s=>s.protocol==='rdp'),hasPassword:false})");
+  await modal("内置 FreeRDP");
+  await ok();await wait("$('problem').textContent.length>0");
+  await ev("document.querySelector('#fields input[type=password]').value='one-time-fixture'; void 0");
+  await ok();await closed();await pause(110);
+  assert.deepEqual(freeCalls,["rdp.saved","rdp.manual"]);
+  await ev("void openFreeDesktop(app.state.servers.find(s=>s.protocol==='rdp'))");
+  await modal("内置 FreeRDP");await click("#dismiss");await closed();
+  assert.equal(freeCalls.length,2);
+  fakeDesktop=false;
+  log("PASS bundled FreeRDP handoff stub, saved and one-time, empty password blocked, cancel");
   for(const s of servers){
     await ev("void connect(app.state.servers.find(s=>s.port==="+s.port+"))");
     await modal("确认 SSH 主机指纹");
@@ -541,25 +561,73 @@ async function test(w){
   await ev("$('importSource').value='FinalShell';$('importSource').onchange();void 0");
   await ok();await modal("未找到新连接");await click("#actions button");await closed();
   log("PASS FinalShell import preview, grouped automatic key repair, local key replacement, commands and idempotence");
-  const stress=await ev(`(async()=>{
-    const template=app.state.servers[0],tabs=[];
+  // Same deterministic data on each build. Measure live state after GC rather
+  // than inferring renderer/private memory from the count of hidden panes.
+  const debug=w.webContents.debugger;
+  debug.attach("1.3");
+  const sample=async phase=>{
+    await pause(400);
+    await debug.sendCommand("HeapProfiler.collectGarbage");
+    const {usedSize,backingStorageSize}=await debug.sendCommand("Runtime.getHeapUsage");
+    const {memory}=app.getAppMetrics().find(p=>p.pid===w.webContents.getOSProcessId());
+    const counts=await ev("({tabs:app.tabs.size,mounted:document.querySelectorAll('.xterm').length,nodes:document.querySelectorAll('*').length})");
+    log("MEM "+JSON.stringify({phase,...counts,usedSize,backingStorageSize,...memory}));
+  };
+  await sample("empty");
+  await ev(`(()=>{
+    const template=app.state.servers[0];
     for(let i=0;i<57;i++){
-      const t=createTerminal({...template,name:"Local "+i},crypto.randomUUID());
-      t.stage="closed";tabs.push(t);
+      const t=createTerminal({...template,name:"Local "+i},crypto.randomUUID(),null,i!==0);
+      t.stage="closed";
     }
     sleepBackground();
+  })()`);
+  await sample("batch");
+  await ev("for(const t of app.tabs.values())activate(t.id);sleepBackground();void 0");
+  await sample("visited");
+  await ev(`(async()=>{
+    const rows=Array.from({length:1000},(_,i)=>"row-"+i+" status OK").join("\\r\\n");
+    await Promise.all([...app.tabs.values()].map((t,i)=>new Promise(done=>t.term.write("test-output-"+i+"\\r\\n"+rows,done))));
+    sleepBackground();
+  })()`);
+  await pause(1400);
+  await sample("history");
+  const stress=await ev(`(async()=>{
+    const tabs=[...app.tabs.values()];
     const asleep=tabs.filter(t=>!t.pane.getClientRects().length).length;
-    await Promise.all(tabs.map((t,i)=>new Promise(done=>t.term.write("test-output-"+i,done))));
     const results=await api("app.search",{query:"test-output-"});
     const first=tabs[0];activate(first.id);
-    const awake=first.pane.offsetWidth>0&&logicalLine(first.term.buffer.active,0).includes("test-output-0");
+    const buf=first.term.buffer.active;
+    const awake=first.pane.offsetWidth>0&&logicalLine(buf,0).includes("test-output-0")&&
+      logicalLine(buf,500).includes("row-499")&&logicalLine(buf,1000).includes("row-999");
     splitTerminals(tabs[1].id);sleepBackground();
     const visible=tabs.filter(t=>t.pane.offsetWidth>0).length;
     for(const t of tabs)forgetTab(t);
     return {asleep,awake,visible,count:results.items.length};
   })()`);
   assert.deepEqual(stress,{asleep:56,awake:true,visible:2,count:57});
-  log("PASS 57 synthetic xterm tabs, 56 background views suspended, all buffers searchable, wake and split");
+  await sample("closed");
+  // Refill and close twice. Catch detached views and pending compression work
+  // retaining whole buffers. Chromium's private allocator may keep free pages.
+  for(let cycle=2;cycle<=3;cycle++){
+    await ev(`(async()=>{
+      const rows="short log line\\r\\n".repeat(1000);
+      const tabs=Array.from({length:57},(_,i)=>{
+        const t=createTerminal({...app.state.servers[0],name:"Repeat "+i},crypto.randomUUID(),null,i!==0);
+        t.stage="closed";return t;
+      });
+      sleepBackground();
+      await Promise.all(tabs.map(t=>new Promise(done=>t.term.write(rows,done))));
+    })()`);
+    await pause(700);
+    await ev("for(const t of [...app.tabs.values()])forgetTab(t);void 0");
+    await sample("closed-"+cycle);
+    assert.equal(await ev("app.tabs.size+document.querySelectorAll('.xterm').length"),0);
+    const heap=await debug.sendCommand("Runtime.getHeapUsage");
+    assert(heap.backingStorageSize<8*1024*1024,"Closed tabs still hold large buffers");
+  }
+  debug.detach();
+  log("PASS 57 synthetic xterm tabs x 1000 lines, 56 background views suspended, all buffers searchable, wake and split");
   // Simulate a quit sequence with two populated snapshots. Keep one empty
   // observer so we can read the resulting scene from the still-running bridge.
   await ev("api('app.window')");await ev("api('app.window')");
@@ -585,5 +653,17 @@ app.once("browser-window-created",(_,w)=>{
   w.webContents.once("did-finish-load",()=>test(w).catch(fail));
 });
 app.on("will-quit",()=>{for(const child of fixtures)child.stdin.end();});
+const {Bridge}=require(path.join(root,"artifacts/portable-publish/app/bridge.cjs"));
+const realRequest=Bridge.prototype.request,freeCalls=[];
+let fakeDesktop=false;
+Bridge.prototype.request=async function(method,args){
+  if(fakeDesktop&&method==="rdp.client")return {available:true,bundled:true};
+  if(method==="rdp.manual"||method==="rdp.saved"){
+    assert(fakeDesktop&&args.confirmed&&args.serverId&&args.expectedVersion);
+    assert.equal(args.password,method==="rdp.manual"?"one-time-fixture":undefined);
+    freeCalls.push(method);return {started:true};
+  }
+  return realRequest.call(this,method,args);
+};
 log("Starting isolated Electron test");
 require(path.join(root,"artifacts/portable-publish/app/main.cjs"));

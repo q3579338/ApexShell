@@ -39,7 +39,9 @@ internal static class Program
                 if (method is "session.open" or "rdp.file") workspace.CheckConnectionVersion(fields);
                 if (method.StartsWith("session.", StringComparison.Ordinal) || method.StartsWith("sftp.", StringComparison.Ordinal))
                     result = await sessions.HandleAsync(method, fields, stop.Token);
-                else if (method == "rdp.saved") result = await workspace.OpenSavedDesktopAsync(fields, stop.Token);
+                else if (method == "rdp.client") result = WorkspaceHost.DesktopClientInfo();
+                else if (method is "rdp.saved" or "rdp.manual")
+                    result = await workspace.OpenDesktopClientAsync(fields, method == "rdp.saved", stop.Token);
                 else if (method == "rdp.file")
                     result = await desktops.OpenAsync(workspace, fields, stop.Token);
                 else if (method == "rdp.list") result = desktops.List();

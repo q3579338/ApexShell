@@ -3,7 +3,7 @@
 function logicalLine(buffer,index){
   let text="";
   for(let i=index;i<buffer.length;i++){
-    const continued=buffer.getLine(i+1)?.isWrapped;
+    const continued=i+1<buffer.length&&buffer.getLine(i+1)?.isWrapped;
     text+=buffer.getLine(i).translateToString(!continued);
     if(!continued)break;
   }
@@ -11,8 +11,12 @@ function logicalLine(buffer,index){
 }
 const queryByOwner=new Map();
 async function collectTerminalMatches({key,query,owner,matchCase}){
+  if(!app.state?.unlocked){queryByOwner.delete(owner);return api("app.matches",{key,hits:[]});}
   queryByOwner.set(owner,key);
-  if(!app.state?.unlocked)return api("app.matches",{key,hits:[]});
+  try{return await scanTerminalMatches(key,query,owner,matchCase);}
+  finally{if(queryByOwner.get(owner)===key)queryByOwner.delete(owner);}
+}
+async function scanTerminalMatches(key,query,owner,matchCase){
   const hits=[],needle=matchCase?query:query.toLowerCase();
   let tick=performance.now();
   for(const t of app.tabs.values()){
@@ -22,10 +26,11 @@ async function collectTerminalMatches({key,query,owner,matchCase}){
       if(row%32===0&&performance.now()-tick>8){
         await new Promise(resolve=>setTimeout(resolve,0));
         if(queryByOwner.get(owner)!==key)return;
-        if(!app.tabs.has(t.id))break;
+        if(app.tabs.get(t.id)!==t){hits.length-=count;break;}
         tick=performance.now();
       }
-      if(buffer.getLine(row)?.isWrapped)continue;
+      if(row>=buffer.length)continue;
+      if(row&&buffer.getLine(row)?.isWrapped)continue;
       const text=logicalLine(buffer,row);
       const index=(matchCase?text:text.toLowerCase()).indexOf(needle);
       if(index<0)continue;
@@ -34,7 +39,6 @@ async function collectTerminalMatches({key,query,owner,matchCase}){
     }
     if(hits.length>=2500)break;
   }
-  queryByOwner.delete(owner);
   await api("app.matches",{key,hits});
 }
 function revealTerminalMatch({id,row,preview}){
@@ -42,7 +46,7 @@ function revealTerminalMatch({id,row,preview}){
   if(!t||$("modal").open){notify(t?"请先关闭当前对话框。":"标签已关闭或移至其他窗口。");return;}
   activate(id);
   const buffer=t.term.buffer.active;
-  const found=i=>!buffer.getLine(i)?.isWrapped&&logicalLine(buffer,i).includes(preview);
+  const found=i=>i>=0&&i<buffer.length&&(!i||!buffer.getLine(i)?.isWrapped)&&logicalLine(buffer,i).includes(preview);
   // Scrolling output and a window resize can both change the line index.
   if(!found(row)){
     row=buffer.length-1;
@@ -50,7 +54,7 @@ function revealTerminalMatch({id,row,preview}){
     if(row<0){notify("匹配的内容已滚出缓冲区。");return;}
   }
   let end=row;
-  while(buffer.getLine(end+1)?.isWrapped)end++;
+  while(end+1<buffer.length&&buffer.getLine(end+1)?.isWrapped)end++;
   t.term.scrollToLine(Math.max(0,row-Math.floor(t.term.rows/3)));
   t.term.selectLines(row,end);
 }

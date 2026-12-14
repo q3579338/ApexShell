@@ -1,17 +1,54 @@
 "use strict";
 function forgetTab(t){
-  if(!app.tabs.delete(t.id))return;
+  if(app.tabs.get(t.id)!==t)return;
+  app.tabs.delete(t.id);
   const next=app.splitPair?.find(id=>app.tabs.has(id))||[...app.tabs.keys()].at(-1)||null;
-  if(app.active===t.id)closeFind();
-  clearTimeout(t.sleepTimer);t.term.dispose();t.pane.remove();
+  if(app.find?.t===t)closeFind();
+  terminalHistory.cancel(t);
+  clearTimeout(t.sleepTimer);clearTimeout(t.browser?.timer);cancelAnimationFrame(t.sleepFrame);
+  // A dismissed context menu can still own handlers closing over this tab.
+  if($("context").hidden)$("context").replaceChildren();
+  t.term.dispose();t.pane.remove();t.tab?.remove();
   activate(app.active===t.id?next:app.active);
 }
-// A hidden but laid-out xterm can still repaint. Removing its layout box lets
-// xterm pause rendering via IntersectionObserver. The live parser still runs.
+// Unmount the view and its per-terminal stylesheets. The parser, selection,
+// viewport, modes and both buffers stay live. Only discard the painted spans.
 function sleepTerm(t){
   if(!t.pane.classList.contains("inactive")||t.pane.classList.contains("sleeping"))return false;
   clearTimeout(t.sleepTimer);t.sleepTimer=null;
-  t.pane.classList.add("sleeping");return true;
+  t.pane.classList.add("sleeping");
+  terminalHistory.schedule(t,true);
+  unmountTermView(t);
+  return true;
+}
+function unmountTermView(t){
+  const view=t.term.element;
+  if(!view)return;
+  view.remove();
+  // Scrolling output can queue a selection redraw even while off-screen.
+  cancelAnimationFrame(t.sleepFrame);
+  t.sleepFrame=requestAnimationFrame(()=>{
+    t.sleepFrame=null;
+    for(const row of view.querySelectorAll(".xterm-rows > div"))if(row.firstChild)row.replaceChildren();
+  });
+}
+function wakeTerm(t){
+  clearTimeout(t.sleepTimer);t.sleepTimer=null;
+  cancelAnimationFrame(t.sleepFrame);t.sleepFrame=null;
+  if(t.pane.classList.contains("sleeping")){
+    terminalHistory.cancel(t);
+    t.pane.classList.remove("sleeping");
+  }
+  const view=t.term.element;
+  if(!view)t.term.open(t.pane);
+  else if(view.parentNode!==t.pane){
+    t.pane.append(view);
+    // A font or scale change while detached may have measured zero-width
+    // spans. Recheck the cell size and the DOM renderer's glyph spacing.
+    t.term.resize(t.term.cols,t.term.rows);
+    t.term._core?._renderService?.handleCharSizeChanged?.();
+    t.term.refresh(0,t.term.rows-1);
+  }
 }
 function sleepBackground(){
   let count=0;
@@ -33,7 +70,7 @@ function layoutTerminals(){
     const inactive=index===-1&&app.active!==t.id;
     t.pane.classList.toggle("inactive",inactive);
     if(!inactive){
-      clearTimeout(t.sleepTimer);t.sleepTimer=null;t.pane.classList.remove("sleeping");
+      wakeTerm(t);
     }else if(!t.sleepTimer&&!t.pane.classList.contains("sleeping")){
       t.sleepTimer=setTimeout(()=>sleepTerm(t),5000);
     }

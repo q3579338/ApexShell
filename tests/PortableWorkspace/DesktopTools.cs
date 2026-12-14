@@ -20,6 +20,21 @@ internal static class DesktopToolsChecks
         string[] expected = ["/v:[2001:db8::1]:3390", "/u:demo", "/cert:deny", "/size:1440x900", "/p:" + fake];
         Expect(WorkspaceHost.DesktopInput(rdp, fake).SequenceEqual(expected));
         Expect(WorkspaceHost.DesktopInput(rdp with { RdpDisplay = new(FullScreen:true) }, fake).Contains("/f"));
+        var runtime = Path.GetFullPath("synthetic-runtime");
+        var linux = WorkspaceHost.FindDesktopClient("linux", runtime, _ => true)!;
+        var mac = WorkspaceHost.FindDesktopClient("osx", runtime, _ => true)!;
+        Expect(linux.Bundled && linux.PrivateLibraries && linux.Path == Path.Combine(runtime, "freerdp", "xfreerdp3"));
+        Expect(mac.Bundled && !mac.PrivateLibraries && mac.Path == Path.Combine(runtime, "freerdp", "sdl-freerdp"));
+        var oldEnv = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH");
+        var embedded = WorkspaceHost.ClientStartInfo(linux.Path, linux.PrivateLibraries);
+        Expect(embedded.Environment["LD_LIBRARY_PATH"] == Path.GetDirectoryName(linux.Path));
+        Expect(Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") == oldEnv);
+        Expect(WorkspaceHost.FindDesktopClient("linux", runtime, p => p == "/usr/bin/xfreerdp")
+            is { Bundled:false, PrivateLibraries:false, Path:"/usr/bin/xfreerdp" });
+        Expect(WorkspaceHost.FindDesktopClient("osx", runtime, p => p == "/opt/homebrew/bin/sdl-freerdp")
+            is { Bundled:false, Path:"/opt/homebrew/bin/sdl-freerdp" });
+        Expect(WorkspaceHost.FindDesktopClient("linux", runtime, _ => false) == null);
+        Expect(WorkspaceHost.FindDesktopClient("windows", runtime, _ => true) == null);
         var start = WorkspaceHost.ClientStartInfo("/usr/bin/xfreerdp3");
         Expect(start.RedirectStandardInput && !start.UseShellExecute && start.ArgumentList.SequenceEqual(["/args-from:stdin"]));
         if (Environment.ProcessPath is { } exe && Path.GetFileNameWithoutExtension(exe) != "dotnet")
