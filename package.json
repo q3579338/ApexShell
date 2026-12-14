@@ -1,7 +1,7 @@
 {
   "name": "ssh-workbench-terminal",
   "private": true,
-  "version": "0.8.0",
+  "version": "1.0.0",
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-search": "0.16.0",

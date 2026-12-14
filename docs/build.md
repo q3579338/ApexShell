@@ -97,8 +97,8 @@ $env:APEXSHELL_TEST_XRAY = (Resolve-Path ./vendor/Xray/xray.exe).Path
 安装版包含同版本便携 ZIP 和微软签名的 [WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/microsoft-edge/webview2/)。在 PowerShell 7 中运行以下命令，当前目录需有这两个文件。
 
 ```powershell
-./tools/WindowsSetup/Build-Setup.ps1 -Zip ./ApexShell-0.8.0-win-x64.zip -Bootstrapper ./MicrosoftEdgeWebview2Setup.exe -Output ./artifacts/ApexShell-0.8.0-Setup-x64.exe
-./tools/WindowsSetup/Test-Setup.ps1 -Setup ./artifacts/ApexShell-0.8.0-Setup-x64.exe -TestFolder ./artifacts/check-setup-0.8.0
+./tools/WindowsSetup/Build-Setup.ps1 -Zip ./ApexShell-1.0.0-win-x64.zip -Bootstrapper ./MicrosoftEdgeWebview2Setup.exe -Output ./artifacts/ApexShell-1.0.0-Setup-x64.exe
+./tools/WindowsSetup/Test-Setup.ps1 -Setup ./artifacts/ApexShell-1.0.0-Setup-x64.exe -TestFolder ./artifacts/check-setup-1.0.0
 ```
 
 构建脚本核对发布 ZIP 的 SHA-256 和微软签名。自行构建的 ZIP 可能哈希不同，发布新包时请核对内容后同步更新脚本中的哈希、顶层目录名及安装程序版本。测试需要一个尚不存在的测试目录。测试会模拟运行时检测、安装与失败分支，校验内嵌安装程序并在隔离桌面启动解压后的应用。

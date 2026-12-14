@@ -3,11 +3,11 @@
 > [!WARNING]
 > [下载 1.0.0-preview.7 · UNTESTED](https://github.com/q3579338/ApexShell/releases/tag/v1.0.0-preview.7-untested)。所有 Mac 和 Linux 安装包都未经实机测试，可能无法安装或运行。试用前请备份原工作区。
 
-**1.0.0-preview.7** 面向 macOS、Ubuntu 和 Debian 的桌面用户。Windows 继续使用 [0.8.0](https://github.com/q3579338/ApexShell/releases/tag/v0.8.0)。三端共用加密的 `.apexbak` 工作区备份，适合自己在电脑之间手动迁移。无需注册账号，也不需要在 VPS 上安装代理程序。
+**1.0.0-preview.7** 面向 macOS、Ubuntu 和 Debian 的桌面用户。Windows 请下载 [1.0.0 正式版](https://github.com/q3579338/ApexShell/releases/tag/v1.0.0)。三端共用加密的 `.apexbak` 工作区备份，适合自己在电脑之间手动迁移。无需注册账号，也不需要在 VPS 上安装代理程序。
 
 ### 这次补了什么
 
-Mac 版改用 PKG，双击安装到“应用程序”。Ubuntu 24.04、Ubuntu 26.04 和 Debian 13 可选内置 FreeRDP 的安装包。多开终端时，后台标签按需加载界面，休眠时压缩历史行，原有回滚行数设置继续生效。详见[对照 Windows 0.8 的功能清单](desktop-parity.md)。
+Mac 版改用 PKG，双击安装到“应用程序”。Ubuntu 24.04、Ubuntu 26.04 和 Debian 13 可选内置 FreeRDP 的安装包。多开终端时，后台标签按需加载界面，休眠时压缩历史行，原有回滚行数设置继续生效。详见[对照 Windows 版的功能清单](desktop-parity.md)。
 
 ## 选择安装包
 
@@ -117,7 +117,7 @@ sudo apt install ./ApexShell-1.0.0-preview.7-UNTESTED-linux-x64.deb
 
 最多同时传到 4 台，每台按顺序接收文件。默认跳过同名文件。底栏显示进度和逐台结果。一台掉线时，其他在线服务器继续接收。取消会停止余下传输，已完成的文件保留。多机上传暂不支持重启续传。
 
-**Windows 0.8** 在 **主菜单 → 会话工具 → 多机文件同步** 中使用同类功能，详见[文件管理](guide.md)。
+**Windows 1.0 和 0.8** 在 **主菜单 → 会话工具 → 多机文件同步** 中使用同类功能，详见[文件管理](guide.md)。
 
 ## 终端操作
 
